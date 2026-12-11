@@ -138,12 +138,11 @@ VERSION=1.0.0
 WODBUSTER_TRUST_DEVICE=true            # log in with "remember this device"
 SESSION_REFRESH_CRON=0 3,15 * * *      # check and renew stored sessions; empty = off
 SESSION_PREFLIGHT_CRON=0 11 * * 0      # Sunday preflight login; empty = off
-SESSION_REUSE=shadow                   # off = no stored sessions, log in at 11:50 as before; shadow (see below)
+SESSION_REUSE=shadow                   # off = no stored sessions, log in at 11:50 as before; shadow or live (see below)
 SESSION_PREFLIGHT_ALL_OK_MESSAGE=true  # false = admins hear from the preflight only when something failed
 ```
 
-Cron specs are in `WODBUSTER_TIMEZONE`. `SESSION_REUSE=live` is refused at
-startup: it is phase 2 of the plan and not built yet. `SESSION_REUSE=off`
+Cron specs are in `WODBUSTER_TIMEZONE`. `SESSION_REUSE=off`
 switches the whole feature off: no refresh, no preflight, `/login`, `/test`
 and the daily login check store nothing, logins answer "just once" whatever
 `WODBUSTER_TRUST_DEVICE` says, and the sessions stored during shadow weeks are
@@ -304,11 +303,14 @@ during the refresh always wins over it, and sessions left behind by accounts
 that are not active are deleted.
 
 **Sunday 11:00, the preflight** (`SESSION_PREFLIGHT_CRON`). For each athlete
-with classes, the bot checks whether the stored session would still work (and
-only records the answer, see below), then logs in with the browser exactly as
-the run does (3 tries, one login at a time, 20s apart) and stores that fresh
-session. The shadow checks are spread over the first 20 seconds rather than
-sent at once. The first failed try warns the athlete and the admins at about
+with classes, the bot checks whether the stored session still works. In shadow
+mode it only records the answer (see below), then logs in with the browser
+exactly as the run does (3 tries, one login at a time, 20s apart) and stores
+that fresh session. In live mode a session WodBuster accepts is kept, renewed,
+and that athlete does not log in; the browser login is only for a session
+that was refused, is missing, or could not be checked (a Cloudflare challenge
+or a network error). The checks are spread over the first 20 seconds rather
+than sent at once. The first failed try warns the athlete and the admins at about
 11:01 instead of 11:51; an athlete whose login still fails is told the 11:50
 run will try again. The admins get one summary when it ends
 (`SESSION_PREFLIGHT_ALL_OK_MESSAGE=false` keeps it to the weeks with trouble).
@@ -324,9 +326,17 @@ whether it would have worked (`session_reuse_total{phase="shadow"}`) before
 anything relies on it. `off` skips the preflight, the refresh and the stored
 sessions altogether and logs in at 11:50, as before.
 
+**Live mode** (`SESSION_REUSE=live`) books with the stored session, however
+old, and keeps the browser login as the fallback at two points: the 11:00
+preflight logs in anyone whose session did not pass its check, and the 11:50
+run checks the session again (up to 3 tries on anything but a refusal) and
+logs in if WodBuster refuses it. A run that had to log in counts as
+`session_reuse_total{phase="live",result="fallback"}`. Going back to `shadow`
+is an environment change and a restart; nothing stored changes.
+
 1. **Sunday 11:50** — the cronjob wakes up, ten minutes before the opening.
-2. One goroutine per athlete: each one checks the session the preflight
-   stored with one request and uses it; only an athlete without a working
+2. One goroutine per athlete: each one checks the stored session it may use
+   (shadow: the preflight's; live: whatever is stored) and uses it; only an athlete without a working
    one logs in with the browser (3–15s). Then it syncs with WodBuster's own
    clock.
 3. Each run reads the server's countdown and trusts it over the configured

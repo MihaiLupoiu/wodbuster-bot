@@ -65,9 +65,10 @@ type Config struct {
 	// Empty turns it off.
 	SessionPreflightCron string `envconfig:"SESSION_PREFLIGHT_CRON" default:"0 11 * * 0"`
 
-	// SessionReuse is off (log in at 11:50 as before, no preflight) or shadow
+	// SessionReuse is off (log in at 11:50 as before, no preflight), shadow
 	// (log in at 11:00, book with that session, and only check the days-old
-	// stored one). live is phase 2 and refused until it is built.
+	// stored one) or live (book with the stored session; log in only when
+	// WodBuster refuses it or it cannot be checked).
 	SessionReuse string `envconfig:"SESSION_REUSE" default:"shadow"`
 
 	// PreflightAllOKMessage sends the admins the preflight summary when every

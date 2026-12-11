@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -26,21 +27,20 @@ const (
 	// days-old stored session is only checked, never used to book: the shadow
 	// week measures whether it would have worked.
 	ReuseShadow ReuseMode = "shadow"
-	// ReuseLive is phase 2 and not built yet: the preflight would book with the
-	// stored session when it works, and log in only when it does not.
+	// ReuseLive books with the stored session the 12-hourly refresh keeps
+	// alive. The 11:00 preflight checks it and logs in only the athletes
+	// whose session WodBuster refused, or that could not be checked; the run
+	// checks it again and logs in if it no longer works.
 	ReuseLive ReuseMode = "live"
 )
 
-// ParseReuseMode reads a SESSION_REUSE value. live is refused until phase 2 is
-// built, rather than silently behaving like shadow.
+// ParseReuseMode reads a SESSION_REUSE value.
 func ParseReuseMode(s string) (ReuseMode, error) {
 	switch m := ReuseMode(s); m {
-	case ReuseOff, ReuseShadow:
+	case ReuseOff, ReuseShadow, ReuseLive:
 		return m, nil
-	case ReuseLive:
-		return "", errors.New("SESSION_REUSE=live is phase 2 of the session reuse plan and not built yet; use shadow")
 	default:
-		return "", fmt.Errorf("SESSION_REUSE=%q: want off or shadow", s)
+		return "", fmt.Errorf("SESSION_REUSE=%q: want off, shadow or live", s)
 	}
 }
 
@@ -57,7 +57,7 @@ const (
 
 const sourcePreflight = "preflight"
 
-// A shadow week's run books only with a session logged in by this week's
+// In shadow mode the run books only with a session logged in by this week's
 // preflight: one logged in since the preflight started, if it started within
 // preflightMemory. Without that (a restart since, or no preflight) it falls back
 // to freshLoginWindow, which fits the default 11:00 preflight and 11:50 run.
@@ -105,8 +105,9 @@ func bookable(u models.User) bool {
 // preflightResult is one athlete's preflight.
 type preflightResult struct {
 	user     models.User
-	shadow   string // reuseWouldWork, reuseWouldFail, reuseInconclusive, reuseMissing
-	loggedIn bool
+	shadow   string // the stored session's check: reuseWouldWork, reuseWouldFail, reuseInconclusive, reuseMissing
+	loggedIn bool   // the athlete has a working session for the run
+	reused   bool   // live mode: that session is the stored one, no login needed
 	err      error
 }
 
@@ -123,13 +124,16 @@ func (bs *BookingScheduler) Preflight() { bs.preflight(time.Now()) }
 // without a session.
 //
 // Before logging in it checks the athlete's stored session, the one the
-// 12-hourly refresh has been keeping alive, and records whether it would have
-// worked. In shadow mode that is all that happens to it.
+// 12-hourly refresh has been keeping alive, and records whether it worked. In
+// shadow mode that is all that happens to it. In live mode a session WodBuster
+// accepts is kept, renewed, for the run, and only the others log in: a refused
+// or missing session, and one the check could not settle (a challenge or a
+// network error), which is not worth the risk of finding out at 11:50.
 //
 // It never overlaps the run: its deadline is the run's start, and the run
 // stops it if it is still going.
 func (bs *BookingScheduler) preflight(now time.Time) {
-	if bs.reuseMode != ReuseShadow {
+	if bs.reuseMode == ReuseOff {
 		bs.logger.Info("session preflight skipped", "session_reuse", bs.reuseMode)
 		return
 	}
@@ -215,7 +219,14 @@ func (bs *BookingScheduler) preflightOne(ctx context.Context, u models.User,
 		res.err = ctx.Err()
 		return res
 	}
-	res.shadow = bs.shadowCheck(ctx, u)
+	var renewed *models.StoredSession
+	res.shadow, renewed = bs.checkStored(ctx, u)
+	if renewed != nil {
+		res.loggedIn, res.reused = true, true
+		log.Info("preflight: the stored session works; no login needed",
+			"logged_in_at", renewed.LoggedInAt, "auth_expires_at", renewed.AuthExpiresAt)
+		return res
+	}
 
 	password, err := utils.DecryptPassword(u.Password, bs.encryptionKey)
 	if err != nil {
@@ -266,31 +277,38 @@ func (bs *BookingScheduler) preflightOne(ctx context.Context, u models.User,
 	return res
 }
 
-// shadowCheck asks whether the athlete's stored session would have worked, and
-// records the answer. It never books with it.
-func (bs *BookingScheduler) shadowCheck(ctx context.Context, u models.User) string {
+// checkStored asks whether the athlete's stored session works, and records
+// the answer under the reuse mode. In shadow mode that is all: it never books
+// with it, and renewed is always nil. In live mode a session WodBuster accepts
+// is stored as WodBuster renewed it, and returned as renewed for the run.
+func (bs *BookingScheduler) checkStored(ctx context.Context, u models.User) (result string, renewed *models.StoredSession) {
 	log := bs.logger.With("chat_id", u.ChatID, "source", sourcePreflight)
+	what := "shadow check"
+	if bs.reuseMode == ReuseLive {
+		what = "stored session check"
+	}
 	st, ok, err := bs.storage.GetSession(ctx, u.ChatID)
 	if err != nil {
-		log.Error("shadow check: could not read the stored session", "error", err)
-		bs.metrics.observeSessionReuse(ReuseShadow, reuseInconclusive)
-		return reuseInconclusive
+		log.Error(what+": could not read the stored session", "error", err)
+		bs.metrics.observeSessionReuse(bs.reuseMode, reuseInconclusive)
+		return reuseInconclusive, nil
 	}
 	if !ok {
-		log.Info("shadow check: no stored session")
-		bs.metrics.observeSessionReuse(ReuseShadow, reuseMissing)
-		return reuseMissing
+		log.Info(what + ": no stored session")
+		bs.metrics.observeSessionReuse(bs.reuseMode, reuseMissing)
+		return reuseMissing, nil
 	}
 
 	now := time.Now()
 	age, idle := now.Sub(st.LoggedInAt), now.Sub(st.LastUsedAt)
 	sess, err := openSession(bs.encryptionKey, st)
 	unreadable := err != nil
+	var fresh wodbuster.Session
 	if !unreadable {
-		_, err = bs.booker.CheckSession(ctx, sess)
+		fresh, err = bs.booker.CheckSession(ctx, sess)
 	}
 
-	var result, check string
+	var check string
 	switch {
 	case unreadable:
 		result, check = reuseWouldFail, checkUnreadable
@@ -305,13 +323,13 @@ func (bs *BookingScheduler) shadowCheck(ctx context.Context, u models.User) stri
 		result, check = reuseInconclusive, checkInconclusive
 	}
 	bs.metrics.observeSessionCheck(sourcePreflight, check)
-	bs.metrics.observeSessionReuse(ReuseShadow, result)
+	bs.metrics.observeSessionReuse(bs.reuseMode, result)
 	attrs := []any{"result", result,
 		"age", age.Round(time.Minute), "idle", idle.Round(time.Minute),
 		"logged_in_at", st.LoggedInAt, "last_used_at", st.LastUsedAt,
 		"auth_expires_at", st.AuthExpiresAt, "trusted_device", st.TrustedDevice,
 		"error", err}
-	log.Info("shadow check", attrs...)
+	log.Info(what, attrs...)
 	if result == reuseWouldFail {
 		// The same line the refresh writes, so one search finds every
 		// refusal. A dead session is no use to anyone: the login that
@@ -321,7 +339,30 @@ func (bs *BookingScheduler) shadowCheck(ctx context.Context, u models.User) stri
 			log.Error("could not delete the refused session", "error", err)
 		}
 	}
-	return result
+	if result != reuseWouldWork || bs.reuseMode != ReuseLive {
+		return result, nil
+	}
+	return result, bs.keepRenewed(ctx, log, st, fresh, now)
+}
+
+// keepRenewed stores the session the preflight's check got back, the way the
+// refresh does: only over the one it checked, so a /login or /disable made
+// meanwhile wins. Either way the session works, so the run gets one; what it
+// gets is whatever is stored by then.
+func (bs *BookingScheduler) keepRenewed(ctx context.Context, log *slog.Logger,
+	prev models.StoredSession, fresh wodbuster.Session, now time.Time) *models.StoredSession {
+
+	next, err := sealSession(bs.encryptionKey, prev.ChatID, fresh, now)
+	if err == nil {
+		var replaced bool
+		if replaced, err = bs.replaceSession(ctx, log, prev, next); err == nil && replaced {
+			return &next
+		}
+	}
+	if err != nil {
+		log.Error("could not store the renewed session; keeping the one checked", "error", err)
+	}
+	return &prev
 }
 
 // preflightTrouble is loginTrouble for the preflight: the athlete hears about
@@ -402,13 +443,16 @@ func (a *loginAlerts) wait() {
 
 // reportPreflight sends the admins one summary and records the outcome.
 func (bs *BookingScheduler) reportPreflight(results []preflightResult, admins []models.User, took time.Duration) {
-	ok := 0
+	ok, reused := 0, 0
 	shadow := map[string]int{}
 	var failures []string
 	for _, r := range results {
 		shadow[r.shadow]++
 		if r.loggedIn {
 			ok++
+			if r.reused {
+				reused++
+			}
 			continue
 		}
 		failures = append(failures, fmt.Sprintf("• %s (chat %d): %v", r.user.Email, r.user.ChatID, r.err))
@@ -422,8 +466,8 @@ func (bs *BookingScheduler) reportPreflight(results []preflightResult, admins []
 		outcome = "partial"
 	}
 	bs.metrics.observePreflight(outcome)
-	bs.logger.Info("preflight done", "ok", ok, "failed", len(results)-ok,
-		"took", took.Round(time.Second), "failures", failures, "shadow", shadow)
+	bs.logger.Info("preflight done", "session_reuse", bs.reuseMode, "ok", ok, "reused", reused,
+		"failed", len(results)-ok, "took", took.Round(time.Second), "failures", failures, "stored", shadow)
 
 	if ok == len(results) && bs.preflightQuietWhenOK {
 		return
@@ -435,8 +479,15 @@ func (bs *BookingScheduler) reportPreflight(results []preflightResult, admins []
 		fmt.Fprintf(&b, "⚠️ Sunday preflight: %d of %d athletes logged in. The run will log in again for:\n%s",
 			ok, len(results), strings.Join(failures, "\n"))
 	}
-	fmt.Fprintf(&b, "\n\nStored sessions (shadow check): %d would have worked, %d refused, %d inconclusive, %d missing.",
-		shadow[reuseWouldWork], shadow[reuseWouldFail], shadow[reuseInconclusive], shadow[reuseMissing])
+	if bs.reuseMode == ReuseLive {
+		fmt.Fprintf(&b, "\n\nStored sessions: %d worked and will be used, %d refused, %d inconclusive, %d missing; "+
+			"%d athletes logged in.",
+			shadow[reuseWouldWork], shadow[reuseWouldFail], shadow[reuseInconclusive], shadow[reuseMissing],
+			ok-reused)
+	} else {
+		fmt.Fprintf(&b, "\n\nStored sessions (shadow check): %d would have worked, %d refused, %d inconclusive, %d missing.",
+			shadow[reuseWouldWork], shadow[reuseWouldFail], shadow[reuseInconclusive], shadow[reuseMissing])
+	}
 	bs.tellAdmins(admins, 0, b.String())
 }
 
@@ -468,11 +519,13 @@ func (bs *BookingScheduler) freshSince(now time.Time) time.Time {
 	return now.Add(-freshLoginWindow)
 }
 
-// runSession is the stored session a real run may book with, or nil. In a
-// shadow week that is only one logged in by this morning's preflight: a
-// days-old session is checked, never booked with.
+// runSession is the stored session a real run may book with, or nil. In shadow
+// mode that is only one logged in by this morning's preflight: a days-old
+// session is checked, never booked with. In live mode it is whatever is
+// stored, however old: the run checks it before using it and logs in when
+// WodBuster refuses it.
 func (bs *BookingScheduler) runSession(ctx context.Context, chatID int64, now time.Time) *wodbuster.Session {
-	if bs.reuseMode != ReuseShadow {
+	if bs.reuseMode == ReuseOff {
 		return nil
 	}
 	// A stalled store must not hold the run: without a session it logs in,
@@ -487,7 +540,7 @@ func (bs *BookingScheduler) runSession(ctx context.Context, chatID int64, now ti
 	if !ok {
 		return nil
 	}
-	if since := bs.freshSince(now); st.LoggedInAt.Before(since) {
+	if since := bs.freshSince(now); bs.reuseMode == ReuseShadow && st.LoggedInAt.Before(since) {
 		bs.logger.Info("stored session is older than this morning's preflight; the run will log in",
 			"chat_id", chatID, "logged_in_at", st.LoggedInAt, "fresh_since", since)
 		return nil
