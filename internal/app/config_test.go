@@ -65,7 +65,6 @@ func TestCheckEncryptionKey(t *testing.T) {
 // Mongo URI points nowhere, and a later failure would pass a bare Error check.
 func TestNewRefusesBadSessionSettings(t *testing.T) {
 	for _, tc := range []struct{ name, reuse, key, storage, want string }{
-		{"live is not built", "live", defaultEncryptionKey, "mongodb", "phase 2"},
 		{"unknown mode", "on", defaultEncryptionKey, "mongodb", `SESSION_REUSE="on"`},
 		{"default key with mongo", "shadow", defaultEncryptionKey, "mongodb", "public default"},
 		{"key of the wrong length", "shadow", "short", "memory", "5 bytes"},

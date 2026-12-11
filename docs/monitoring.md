@@ -76,12 +76,12 @@ All of them live in `internal/telegram/usecase/metrics.go`.
 | `wodbuster_bot_session_auth_expiry_timestamp_seconds` | Gauge | `chat_id` | Unix time each stored `.WBAuth` expires; absent for a session cookie. Each use pushes it back to 45 days out. The `chat_id` label breaks the bounded-label rule on purpose: a handful of athletes, and the series is removed with the session the next time the gauges are read. |
 | `wodbuster_bot_sessions_stored` | Gauge | — | Active athletes with a stored session, read from the store as above. A database error leaves the gauges as they were rather than dropping athletes. |
 | `wodbuster_bot_session_refresh_last_success_timestamp_seconds` | Gauge | — | Unix time of the last refresh that went through every athlete. One cut short by the run, a shutdown or its 20-minute budget does not count. |
-| `wodbuster_bot_session_reuse_mode` | Gauge | `mode` (off, shadow) | 1 for the configured `SESSION_REUSE`. With `off` nothing is stored and the session gauges are never set, so alerts 7–10 join on `mode!="off"` to stay quiet. |
-| `wodbuster_bot_session_reuse_total` | Counter | `phase` (shadow, live), `result` | The Sunday answer, one per athlete. Preflight: `would_work`, `would_fail`, `inconclusive`, `missing` for the days-old session. Run: `used` (booked with the stored session) or `fallback` (had to log in). In shadow mode `would_work` versus `would_fail` is the evidence for going live. |
+| `wodbuster_bot_session_reuse_mode` | Gauge | `mode` (off, shadow, live) | 1 for the configured `SESSION_REUSE`. With `off` nothing is stored and the session gauges are never set, so alerts 7–10 join on `mode!="off"` to stay quiet. |
+| `wodbuster_bot_session_reuse_total` | Counter | `phase` (shadow, live), `result` | The Sunday answer, one per athlete. Preflight: `would_work`, `would_fail`, `inconclusive`, `missing` for the days-old session; in live mode `would_work` is a session used without logging in, and every other result logs in. Run: `used` (booked with the stored session) or `fallback` (had to log in). In shadow mode `would_work` versus `would_fail` is the evidence for going live. |
 | `wodbuster_bot_preflight_total` | Counter | `result` (all_ok, partial, failed, nobody) | Sunday 11:00 preflights; `nobody` is a Sunday with no athlete to book for, recorded so an alert on "no preflight this week" stays quiet. `failed` with every athlete failing is 2026-11-15 again, found 50 minutes earlier. |
 
-Log lines to search for: `session refused` (from the refresh and the preflight's shadow check, with `source`, `age`, `idle`, `logged_in_at`,
-`last_used_at`, `auth_expires_at`, `trusted_device`), `shadow check`,
+Log lines to search for: `session refused` (from the refresh and the preflight's check, with `source`, `age`, `idle`, `logged_in_at`,
+`last_used_at`, `auth_expires_at`, `trusted_device`), `shadow check` (live: `stored session check`), `preflight: the stored session works; no login needed`,
 `preflight done`, `lost session replaced by a new login`, and
 `session renewed` at debug. None of them carries a cookie value.
 
@@ -161,7 +161,7 @@ in this deployment:
 10. **The Sunday preflight did not finish clean** —
     `increase(wodbuster_bot_preflight_total{result=~"partial|failed"}[2h]) > 0`. The
     admins get the summary in Telegram too.
-11. *(phase 2 only)* **A run fell back to the browser** —
+11. *(live mode only)* **A run fell back to the browser** —
     `increase(wodbuster_bot_session_reuse_total{phase="live",result="fallback"}[1h]) > 0`.
 
 Alerts 1 and 2 are the ones that matter most, because they fire when the bot

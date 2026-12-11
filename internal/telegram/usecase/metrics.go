@@ -164,7 +164,7 @@ func NewMetrics(reg prom.Registerer) *Metrics {
 
 		reuseMode: f.NewGaugeVec(prom.GaugeOpts{
 			Namespace: ns, Name: "session_reuse_mode",
-			Help: "1 for the configured SESSION_REUSE (off, shadow). The session alerts " +
+			Help: "1 for the configured SESSION_REUSE (off, shadow, live). The session alerts " +
 				"join on it, so that off, which keeps no sessions, sets none of them off.",
 		}, []string{"mode"}),
 
@@ -172,7 +172,8 @@ func NewMetrics(reg prom.Registerer) *Metrics {
 			Namespace: ns, Name: "session_reuse_total",
 			Help: "Sunday results for stored sessions, per athlete, by phase (shadow, live) " +
 				"and result: would_work, would_fail, inconclusive, missing (the preflight's " +
-				"shadow check), used, fallback (the run).",
+				"check of the stored session; in live mode would_work means it is used), " +
+				"used, fallback (the run).",
 		}, []string{"phase", "result"}),
 
 		preflights: f.NewCounterVec(prom.CounterOpts{

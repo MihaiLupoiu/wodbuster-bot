@@ -79,7 +79,15 @@ func (f *preflightFixture) stored(t *testing.T, chatID int64) (wodbuster.Session
 }
 
 func (f *preflightFixture) reuse(result string) float64 {
-	return testutil.ToFloat64(f.metrics.sessionReuse.WithLabelValues(string(ReuseShadow), result))
+	return testutil.ToFloat64(f.metrics.sessionReuse.WithLabelValues(string(f.bs.reuseMode), result))
+}
+
+// newLiveFixture is newPreflightFixture in live mode.
+func newLiveFixture(t *testing.T) *preflightFixture {
+	t.Helper()
+	f := newPreflightFixture(t)
+	f.bs.SetSessionPreflight("0 11 * * 0", ReuseLive)
+	return f
 }
 
 // preflightTime is 11:00 on the Sunday of the next opening: the preflight's
@@ -108,15 +116,12 @@ func TestPreflightSkipsWhenTheRunIsDue(t *testing.T) {
 }
 
 func TestParseReuseMode(t *testing.T) {
-	for _, s := range []string{"off", "shadow"} {
+	for _, s := range []string{"off", "shadow", "live"} {
 		m, err := ParseReuseMode(s)
 		require.NoError(t, err)
 		assert.Equal(t, ReuseMode(s), m)
 	}
-	_, err := ParseReuseMode("live")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not built yet", "live must not quietly act like shadow")
-	_, err = ParseReuseMode("on")
+	_, err := ParseReuseMode("on")
 	assert.Error(t, err)
 }
 
@@ -363,7 +368,9 @@ func TestShadowCheckDeletesOnlyARefusedSession(t *testing.T) {
 			}
 			u, _ := f.bs.storage.GetUser(context.Background(), 7)
 
-			assert.Equal(t, tc.result, f.bs.shadowCheck(context.Background(), u))
+			result, renewed := f.bs.checkStored(context.Background(), u)
+			assert.Equal(t, tc.result, result)
+			assert.Nil(t, renewed, "shadow mode never hands the stored session on")
 
 			_, ok, err := f.bs.storage.GetSession(context.Background(), 7)
 			require.NoError(t, err)
@@ -391,4 +398,116 @@ func TestASessionRefusedMidRunIsNotStored(t *testing.T) {
 	results := f.messages()[7]
 	require.NotEmpty(t, results)
 	assert.Contains(t, results[len(results)-1], "session")
+}
+
+// Live mode: a stored session WodBuster accepts is used as it is, renewed, and
+// only the athlete without one logs in. The run then books with both.
+func TestLivePreflightUsesAWorkingStoredSession(t *testing.T) {
+	f := newLiveFixture(t)
+	f.booker.runAccepts = true
+	f.booker.check = func(s wodbuster.Session) (wodbuster.Session, error) {
+		s.Cookies[1].Value = "renewed"
+		return s, nil
+	}
+	_, before := f.stored(t, 7)
+
+	f.bs.preflight(preflightTime(f.bs))
+
+	assert.Equal(t, []string{email8}, f.booker.logins, "chat 7's stored session works: no login")
+	sess, st := f.stored(t, 7)
+	assert.Equal(t, "renewed", sess.Cookies[1].Value, "the renewal is stored")
+	assert.True(t, before.LoggedInAt.Equal(st.LoggedInAt), "still the old login, kept alive")
+	assert.True(t, st.LastUsedAt.After(before.LastUsedAt))
+	assert.Equal(t, 1.0, f.reuse(reuseWouldWork))
+	assert.Equal(t, 1.0, f.reuse(reuseMissing))
+	assert.Equal(t, 0.0, testutil.ToFloat64(f.metrics.sessionReuse.WithLabelValues(string(ReuseShadow), reuseWouldWork)))
+	assert.Equal(t, 1.0, testutil.ToFloat64(f.metrics.preflights.WithLabelValues("all_ok")))
+
+	msgs := f.messages()
+	require.Len(t, msgs[adminChat], 1)
+	assert.Contains(t, msgs[adminChat][0], "all 2 athletes")
+	assert.Contains(t, msgs[adminChat][0], "1 worked and will be used, 0 refused, 0 inconclusive, 1 missing; 1 athletes logged in")
+
+	f.bs.runWeek(time.Now())
+	require.NotNil(t, f.booker.runs[email7].Session, "a days-old session is booked with in live mode")
+	assert.Equal(t, "renewed", f.booker.runs[email7].Session.Cookies[1].Value)
+	require.NotNil(t, f.booker.runs[email8].Session)
+	assert.Equal(t, "fresh", f.booker.runs[email8].Session.Cookies[1].Value)
+	assert.Equal(t, 2.0, f.reuse(reuseUsed))
+}
+
+// Live mode logs in when the stored session is refused, and also when the
+// check could not settle it: a challenge at 11:00 is not worth finding out
+// about again at 11:50.
+func TestLivePreflightLogsInWhenTheStoredSessionDoesNotWork(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		check  error
+		result string
+	}{
+		{"refused", wodbuster.ErrSessionExpired, reuseWouldFail},
+		{"challenge", wodbuster.ErrChallenge, reuseInconclusive},
+		{"network", errors.New("connection reset"), reuseInconclusive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLiveFixture(t)
+			f.booker.check = func(wodbuster.Session) (wodbuster.Session, error) {
+				return wodbuster.Session{}, tc.check
+			}
+
+			f.bs.preflight(preflightTime(f.bs))
+
+			assert.ElementsMatch(t, []string{email7, email8}, f.booker.logins)
+			sess, _ := f.stored(t, 7)
+			assert.Equal(t, "fresh", sess.Cookies[1].Value, "the login replaced it")
+			assert.Equal(t, 1.0, f.reuse(tc.result))
+			msgs := f.messages()
+			require.Len(t, msgs[adminChat], 1)
+			assert.Contains(t, msgs[adminChat][0], "0 worked and will be used")
+			assert.Contains(t, msgs[adminChat][0], "2 athletes logged in")
+		})
+	}
+}
+
+// Without a preflight (a restart over it, or SESSION_PREFLIGHT_CRON empty)
+// live mode still offers the stored session; the run checks it and logs in
+// when it no longer works, and that fallback is counted.
+func TestLiveRunOffersTheStoredSessionAndFallsBack(t *testing.T) {
+	f := newLiveFixture(t)
+	f.booker.runAccepts = false
+
+	f.bs.runWeek(time.Now())
+
+	require.NotNil(t, f.booker.runs[email7].Session, "the two-day-old session is offered")
+	assert.Equal(t, "old", f.booker.runs[email7].Session.Cookies[1].Value)
+	assert.Nil(t, f.booker.runs[email8].Session, "no stored session: the run logs in")
+	assert.Equal(t, 1.0, f.reuse(reuseFallback))
+	sess, _ := f.stored(t, 7)
+	assert.Equal(t, "run-login", sess.Cookies[1].Value, "the run's own session is kept")
+}
+
+// A /login made while the preflight checked the old session wins: the
+// renewal is not written over it, and the run books with the newer one.
+func TestLivePreflightRenewalLosesToANewerSession(t *testing.T) {
+	f := newLiveFixture(t)
+	f.booker.runAccepts = true
+	f.booker.check = func(s wodbuster.Session) (wodbuster.Session, error) {
+		if s.AthleteID == "old-7" {
+			newer := wbSession("login-7", "newer", time.Now(), time.Now().Add(45*24*time.Hour))
+			st, err := sealSession(testKey, 7, newer, time.Now())
+			require.NoError(t, err)
+			require.NoError(t, f.bs.storage.SaveSession(context.Background(), st))
+		}
+		s.Cookies[1].Value = "renewed"
+		return s, nil
+	}
+
+	f.bs.preflight(preflightTime(f.bs))
+
+	sess, _ := f.stored(t, 7)
+	assert.Equal(t, "newer", sess.Cookies[1].Value)
+	assert.NotContains(t, f.booker.logins, email7)
+	f.bs.runWeek(time.Now())
+	require.NotNil(t, f.booker.runs[email7].Session)
+	assert.Equal(t, "newer", f.booker.runs[email7].Session.Cookies[1].Value)
 }
