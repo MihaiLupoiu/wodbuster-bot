@@ -67,7 +67,7 @@ type BookingScheduler struct {
 	refreshStartJitter time.Duration
 
 	// preflightSpec is when the Sunday session preflight runs; reuseMode is
-	// SESSION_REUSE (off, shadow). See preflight.go.
+	// SESSION_REUSE (off, shadow, live). See preflight.go.
 	preflightSpec        string
 	reuseMode            ReuseMode
 	preflightQuietWhenOK bool
@@ -447,9 +447,9 @@ func (bs *BookingScheduler) runForAthlete(ctx context.Context, chatID int64,
 		GiveUpAfter:  rs.GiveUpAfter,
 		OnLoginRetry: rs.OnLoginRetry,
 	}
-	// A real run books with this morning's preflight session when there is
-	// one, and keeps whatever session it ends with. Rehearsals log in as
-	// before until phase 2.
+	// A real run books with the stored session when there is one it may use
+	// (see runSession), and keeps whatever session it ends with. Rehearsals
+	// log in as before.
 	var ended *endedSession
 	if !rs.DryRun && bs.storesSessions() {
 		opts.Session = bs.runSession(runCtx, chatID, time.Now())
