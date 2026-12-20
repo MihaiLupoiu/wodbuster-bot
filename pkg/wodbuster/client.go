@@ -284,6 +284,12 @@ func (c *Client) action(ctx context.Context, op, handler string, id ClassID, d D
 		return fmt.Errorf("%s: %w", op, ctx.Err())
 	}
 
+	// An id of 0 is what wireInt leaves behind when the server sent something
+	// that is not a number. Sending it would book nothing, or something else.
+	if id <= 0 {
+		return fmt.Errorf("%s: %w", op, ErrUnreadableClassID)
+	}
+
 	var raw wireAction
 	// connectionId is the SignalR channel for live updates; empty is fine.
 	path := fmt.Sprintf("/athlete/handlers/%s.ashx?id=%d&ticks=%d&idu=%s&connectionId=",

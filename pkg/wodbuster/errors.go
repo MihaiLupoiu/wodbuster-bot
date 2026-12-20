@@ -37,6 +37,11 @@ var (
 	// ErrClassNotFound means the day is published but has no such class.
 	ErrClassNotFound = errors.New("wodbuster: class not found")
 
+	// ErrUnreadableClassID means the schedule listed the class but its id
+	// was not a number this library can send back. Retrying will not help;
+	// the wire format changed and wire.go needs updating.
+	ErrUnreadableClassID = errors.New("wodbuster: class id unreadable")
+
 	// ErrClassFull means someone got there first.
 	ErrClassFull = errors.New("wodbuster: class is full")
 

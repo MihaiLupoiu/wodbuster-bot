@@ -79,3 +79,30 @@ func TestClassifyRealMessages(t *testing.T) {
 		}
 	}
 }
+
+// On 2026-12-20 firespain's published LoadClass body carried Valor.Id as a
+// JSON string and the strict int64 made every day unreadable. Both shapes
+// must decode, and one odd entry must not take the rest of the day with it.
+func TestWireDayAcceptsStringAndNumberIDs(t *testing.T) {
+	body := `{"Title":"x","SegundosHastaPublicacion":-5,"Data":[{"Hora":"07:00","Valores":[
+		{"TipoEstado":"Inscribible","Valor":{"Id":"39204","Nombre":"Wod","Plazas":"12","HoraComienzo":"07:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":39205,"Nombre":"Hybrid","Plazas":15,"HoraComienzo":"07:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":"not-a-number","Nombre":"Odd","Plazas":null,"HoraComienzo":"07:00"}}
+	]}]}`
+	var raw wireDay
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	s := raw.toSchedule(NewDate(2026, 12, 21))
+	if !s.Published || len(s.Classes) != 3 {
+		t.Fatalf("published=%v classes=%d, want true and 3", s.Published, len(s.Classes))
+	}
+	for i, want := range []struct {
+		id  ClassID
+		cap int
+	}{{39204, 12}, {39205, 15}, {0, 0}} {
+		if c := s.Classes[i]; c.ID != want.id || c.Capacity != want.cap {
+			t.Errorf("class %d: id=%d cap=%d, want id=%d cap=%d", i, c.ID, c.Capacity, want.id, want.cap)
+		}
+	}
+}

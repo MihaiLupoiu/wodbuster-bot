@@ -190,6 +190,10 @@ var (
 	ErrNoCountdown = errors.New("race: server gave no countdown")
 	// ErrNeverPublished means the deadline passed with the day still unpublished.
 	ErrNeverPublished = errors.New("race: day never published")
+	// ErrNoClasses means the opening passed, the day read cleanly, it is still
+	// empty and the server gives no countdown: the box has no classes that day
+	// (a holiday such as 25 December). Not a bot failure.
+	ErrNoClasses = errors.New("race: no classes that day")
 )
 
 // WaitUntil sleeps until opensAt, minus the head start, honouring the context.
@@ -239,6 +243,13 @@ func Chase(ctx context.Context, c *wodbuster.Client, goals []Goal, o Options) []
 func chaseOne(ctx context.Context, c *wodbuster.Client, g Goal, o Options, deadline time.Time, q queued) Result {
 	res := Result{Goal: g}
 
+	// lastErr is the most recent poll failure. A day that published but could
+	// not be read looks, from the outside, exactly like a day that never
+	// published; keeping the error is what tells the two apart. lastDay is the
+	// last schedule that did read, to tell a holiday from a late box.
+	var lastErr error
+	var lastDay *wodbuster.Schedule
+
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
 			res.Err, res.At = err, time.Now()
@@ -257,10 +268,20 @@ func chaseOne(ctx context.Context, c *wodbuster.Client, g Goal, o Options, deadl
 				sleep(ctx, o.ChallengeBackoff)
 				continue
 			}
-			o.Log.Debug("poll failed", "goal", g.Target.String(), "err", err)
+			// Warn once per distinct error, Debug for the repeats: at 4 polls
+			// a second a broken decoder otherwise drowns the log, and at Debug
+			// alone it is invisible to anyone not reading debug output.
+			if lastErr == nil || lastErr.Error() != err.Error() {
+				o.Log.Warn("poll failed", "goal", g.Target.String(), "err", err)
+			} else {
+				o.Log.Debug("poll failed", "goal", g.Target.String(), "err", err)
+			}
+			lastErr = err
 			sleep(ctx, o.PollEvery)
 			continue
 		}
+		lastErr = nil
+		lastDay = &day
 		if !day.Published {
 			sleep(ctx, o.PollEvery)
 			continue
@@ -294,6 +315,15 @@ func chaseOne(ctx context.Context, c *wodbuster.Client, g Goal, o Options, deadl
 	}
 
 	res.Outcome, res.Err, res.At = OutcomeFailed, ErrNeverPublished, time.Now()
+	switch {
+	case lastErr != nil:
+		// The day may well be out; we just could not read it.
+		res.Err = fmt.Errorf("%w (last poll failed: %w)", ErrNeverPublished, lastErr)
+	case lastDay != nil && lastDay.OpensIn <= 0:
+		// Read fine, empty, and the server no longer counts down to a
+		// publication: the box has no classes that day (a holiday).
+		res.Err = fmt.Errorf("%s: %w", g.Date, ErrNoClasses)
+	}
 	return res
 }
 

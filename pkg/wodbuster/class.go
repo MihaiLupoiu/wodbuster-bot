@@ -134,6 +134,10 @@ type Schedule struct {
 	// Deliberately a duration and not an instant: turning it into a wall-clock
 	// time with the local clock is exactly the mistake to avoid.
 	OpensIn time.Duration
+
+	// NoClassesReason is the server's TipoNoClases ("NoCalendar", ...) when
+	// the day has no classes. For diagnostics; empty when classes are listed.
+	NoClassesReason string
 }
 
 // Resolve finds the class matching t. Name matching ignores case and

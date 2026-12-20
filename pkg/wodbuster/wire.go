@@ -1,7 +1,9 @@
 package wodbuster
 
 import (
+	"bytes"
 	"encoding/json"
+	"strconv"
 	"time"
 )
 
@@ -18,9 +20,9 @@ type wireDay struct {
 		Valores []struct {
 			TipoEstado string `json:"TipoEstado"`
 			Valor      struct {
-				Id                int64             `json:"Id"`
+				Id                wireInt           `json:"Id"`
 				Nombre            string            `json:"Nombre"`
-				Plazas            int               `json:"Plazas"`
+				Plazas            wireInt           `json:"Plazas"`
 				HoraComienzo      string            `json:"HoraComienzo"`
 				AtletasEntrenando []json.RawMessage `json:"AtletasEntrenando"`
 			} `json:"Valor"`
@@ -29,7 +31,7 @@ type wireDay struct {
 }
 
 func (w wireDay) toSchedule(d Date) Schedule {
-	s := Schedule{Date: d, Published: len(w.Data) > 0}
+	s := Schedule{Date: d, Published: len(w.Data) > 0, NoClassesReason: w.TipoNoClases}
 
 	// The counter is only meaningful while it is still in the future; once the
 	// day is out the server keeps counting and it goes negative.
@@ -50,7 +52,7 @@ func (w wireDay) toSchedule(d Date) Schedule {
 				Name:     v.Valor.Nombre,
 				Date:     d,
 				Start:    start,
-				Capacity: v.Valor.Plazas,
+				Capacity: int(v.Valor.Plazas),
 				Booked:   len(v.Valor.AtletasEntrenando),
 				State:    parseState(v.TipoEstado),
 				raw:      v.TipoEstado,
@@ -58,6 +60,53 @@ func (w wireDay) toSchedule(d Date) Schedule {
 		}
 	}
 	return s
+}
+
+// wireInt is a number WodBuster sometimes sends as a JSON string.
+//
+// On 2026-12-20 the published LoadClass payload for firespain carried
+// Valor.Id as a string ("cannot unmarshal string into Go struct field
+// .Data.Valores.Valor.Id of type int64"); the week before it was a number. A
+// strict int64 made the whole day unreadable, the race package swallowed that
+// as a poll failure for 90 s and every goal came back "day never published".
+// This accepts 39204, "39204", "" and null. A string that is not a number
+// decodes as 0 rather than failing the whole day: one odd entry must not hide
+// every other class. Client.action refuses id 0, so it cannot be booked blind.
+type wireInt int64
+
+func (n *wireInt) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || string(b) == "null" {
+		*n = 0
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		v, err := strconv.ParseInt(string(bytes.TrimSpace([]byte(s))), 10, 64)
+		if err != nil {
+			*n = 0
+			return nil
+		}
+		*n = wireInt(v)
+		return nil
+	}
+	var v json.Number
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	i, err := v.Int64()
+	if err != nil {
+		f, ferr := v.Float64()
+		if ferr != nil {
+			return err
+		}
+		i = int64(f)
+	}
+	*n = wireInt(i)
+	return nil
 }
 
 // wireAction is the answer to Inscribir / Avisar / Borrar.
