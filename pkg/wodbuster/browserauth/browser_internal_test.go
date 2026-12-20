@@ -35,7 +35,7 @@ func browserFor(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	ctx, cancelTimeout := context.WithTimeout(ctx, 30*time.Second)
 	t.Cleanup(cancelTimeout)
-	if err := chromedp.Run(ctx); err != nil {
+	if err := chromedp.Do(ctx); err != nil {
 		t.Skipf("no browser to drive: %v", err)
 	}
 	return ctx
@@ -59,7 +59,7 @@ func TestBrowserAsksForSpanish(t *testing.T) {
 	defer srv.Close()
 
 	ctx := browserFor(t)
-	require.NoError(t, chromedp.Run(ctx, chromedp.Navigate(srv.URL)))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(srv.URL)))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -81,19 +81,20 @@ func TestDevicePromptIsFoundInAnyLanguage(t *testing.T) {
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			ctx := browserFor(t)
-			var page pageState
-			require.NoError(t, chromedp.Run(ctx,
-				chromedp.Navigate(srv.URL+"/"+tc.page),
-				chromedp.Evaluate(jsPageState, &page)))
+			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(srv.URL+"/"+tc.page)))
+			page, err := chromedp.Run(ctx, chromedp.Evaluate[pageState](jsPageState))
+			require.NoError(t, err)
 			assert.True(t, page.Device, "the device question must be recognised")
 			assert.Equal(t, tc.lang, page.Lang)
 			assert.Equal(t, StuckDevicePrompt,
 				stuckReason("https://wodbuster.com/account/login.aspx", page))
 
-			var via, picked string
-			require.NoError(t, chromedp.Run(ctx,
-				chromedp.Evaluate(fmt.Sprintf(jsPickDevice, idJustOnce, valJustOnce, deviceTextsJustOnce), &via),
-				chromedp.Evaluate(`document.body.getAttribute('data-picked') || ''`, &picked)))
+			via, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+				fmt.Sprintf(jsPickDevice, idJustOnce, valJustOnce, deviceTextsJustOnce)))
+			require.NoError(t, err)
+			picked, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+				`document.body.getAttribute('data-picked') || ''`))
+			require.NoError(t, err)
 			assert.Equal(t, tc.pickVia, via)
 			assert.Equal(t, valJustOnce, picked, "answers \"do not remember\"")
 		})
@@ -111,8 +112,9 @@ func TestLoginFormIsNotTheDevicePrompt(t *testing.T) {
 	defer srv.Close()
 
 	ctx := browserFor(t)
-	var page pageState
-	require.NoError(t, chromedp.Run(ctx, chromedp.Navigate(srv.URL), chromedp.Evaluate(jsPageState, &page)))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(srv.URL)))
+	page, err := chromedp.Run(ctx, chromedp.Evaluate[pageState](jsPageState))
+	require.NoError(t, err)
 	assert.False(t, page.Device)
 	assert.Equal(t, StuckLoginPage, stuckReason("https://wodbuster.com/account/login.aspx", page))
 }

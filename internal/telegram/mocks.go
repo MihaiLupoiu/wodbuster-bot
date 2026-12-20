@@ -19,10 +19,19 @@ func NewMockBotManager(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockBotManager {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockBotManager{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -64,7 +73,7 @@ type MockBotManager_CancelBooking_Call struct {
 
 // CancelBooking is a helper method to define mock.On call
 //   - chatID int64
-func (_e *MockBotManager_Expecter) CancelBooking(chatID interface{}) *MockBotManager_CancelBooking_Call {
+func (_e *MockBotManager_Expecter) CancelBooking(chatID any) *MockBotManager_CancelBooking_Call {
 	return &MockBotManager_CancelBooking_Call{Call: _e.mock.On("CancelBooking", chatID)}
 }
 
@@ -221,7 +230,7 @@ type MockBotManager_GetSession_Call struct {
 // GetSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) GetSession(ctx interface{}, chatID interface{}) *MockBotManager_GetSession_Call {
+func (_e *MockBotManager_Expecter) GetSession(ctx any, chatID any) *MockBotManager_GetSession_Call {
 	return &MockBotManager_GetSession_Call{Call: _e.mock.On("GetSession", ctx, chatID)}
 }
 
@@ -287,7 +296,7 @@ type MockBotManager_GetUser_Call struct {
 // GetUser is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) GetUser(ctx interface{}, chatID interface{}) *MockBotManager_GetUser_Call {
+func (_e *MockBotManager_Expecter) GetUser(ctx any, chatID any) *MockBotManager_GetUser_Call {
 	return &MockBotManager_GetUser_Call{Call: _e.mock.On("GetUser", ctx, chatID)}
 }
 
@@ -344,7 +353,7 @@ type MockBotManager_IsAuthenticated_Call struct {
 // IsAuthenticated is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) IsAuthenticated(ctx interface{}, chatID interface{}) *MockBotManager_IsAuthenticated_Call {
+func (_e *MockBotManager_Expecter) IsAuthenticated(ctx any, chatID any) *MockBotManager_IsAuthenticated_Call {
 	return &MockBotManager_IsAuthenticated_Call{Call: _e.mock.On("IsAuthenticated", ctx, chatID)}
 }
 
@@ -411,7 +420,7 @@ type MockBotManager_ListUsers_Call struct {
 
 // ListUsers is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockBotManager_Expecter) ListUsers(ctx interface{}) *MockBotManager_ListUsers_Call {
+func (_e *MockBotManager_Expecter) ListUsers(ctx any) *MockBotManager_ListUsers_Call {
 	return &MockBotManager_ListUsers_Call{Call: _e.mock.On("ListUsers", ctx)}
 }
 
@@ -465,7 +474,7 @@ type MockBotManager_LogInAndSave_Call struct {
 //   - chatID int64
 //   - email string
 //   - password string
-func (_e *MockBotManager_Expecter) LogInAndSave(ctx interface{}, chatID interface{}, email interface{}, password interface{}) *MockBotManager_LogInAndSave_Call {
+func (_e *MockBotManager_Expecter) LogInAndSave(ctx any, chatID any, email any, password any) *MockBotManager_LogInAndSave_Call {
 	return &MockBotManager_LogInAndSave_Call{Call: _e.mock.On("LogInAndSave", ctx, chatID, email, password)}
 }
 
@@ -543,7 +552,7 @@ type MockBotManager_Rehearse_Call struct {
 // Rehearse is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) Rehearse(ctx interface{}, chatID interface{}) *MockBotManager_Rehearse_Call {
+func (_e *MockBotManager_Expecter) Rehearse(ctx any, chatID any) *MockBotManager_Rehearse_Call {
 	return &MockBotManager_Rehearse_Call{Call: _e.mock.On("Rehearse", ctx, chatID)}
 }
 
@@ -611,7 +620,7 @@ type MockBotManager_ResetSchedule_Call struct {
 // ResetSchedule is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) ResetSchedule(ctx interface{}, chatID interface{}) *MockBotManager_ResetSchedule_Call {
+func (_e *MockBotManager_Expecter) ResetSchedule(ctx any, chatID any) *MockBotManager_ResetSchedule_Call {
 	return &MockBotManager_ResetSchedule_Call{Call: _e.mock.On("ResetSchedule", ctx, chatID)}
 }
 
@@ -669,7 +678,7 @@ type MockBotManager_ScheduleBookClass_Call struct {
 //   - ctx context.Context
 //   - chatID int64
 //   - class models.ClassBookingSchedule
-func (_e *MockBotManager_Expecter) ScheduleBookClass(ctx interface{}, chatID interface{}, class interface{}) *MockBotManager_ScheduleBookClass_Call {
+func (_e *MockBotManager_Expecter) ScheduleBookClass(ctx any, chatID any, class any) *MockBotManager_ScheduleBookClass_Call {
 	return &MockBotManager_ScheduleBookClass_Call{Call: _e.mock.On("ScheduleBookClass", ctx, chatID, class)}
 }
 
@@ -741,7 +750,7 @@ type MockBotManager_SetUserStatus_Call struct {
 //   - ctx context.Context
 //   - chatID int64
 //   - status string
-func (_e *MockBotManager_Expecter) SetUserStatus(ctx interface{}, chatID interface{}, status interface{}) *MockBotManager_SetUserStatus_Call {
+func (_e *MockBotManager_Expecter) SetUserStatus(ctx any, chatID any, status any) *MockBotManager_SetUserStatus_Call {
 	return &MockBotManager_SetUserStatus_Call{Call: _e.mock.On("SetUserStatus", ctx, chatID, status)}
 }
 
@@ -847,7 +856,7 @@ type MockBotManager_TestUserSession_Call struct {
 // TestUserSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBotManager_Expecter) TestUserSession(ctx interface{}, chatID interface{}) *MockBotManager_TestUserSession_Call {
+func (_e *MockBotManager_Expecter) TestUserSession(ctx any, chatID any) *MockBotManager_TestUserSession_Call {
 	return &MockBotManager_TestUserSession_Call{Call: _e.mock.On("TestUserSession", ctx, chatID)}
 }
 

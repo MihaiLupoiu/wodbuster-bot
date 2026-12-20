@@ -20,10 +20,19 @@ func NewMockStorage(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockStorage {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockStorage{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -66,7 +75,7 @@ type MockStorage_DeleteSession_Call struct {
 // DeleteSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockStorage_Expecter) DeleteSession(ctx interface{}, chatID interface{}) *MockStorage_DeleteSession_Call {
+func (_e *MockStorage_Expecter) DeleteSession(ctx any, chatID any) *MockStorage_DeleteSession_Call {
 	return &MockStorage_DeleteSession_Call{Call: _e.mock.On("DeleteSession", ctx, chatID)}
 }
 
@@ -133,7 +142,7 @@ type MockStorage_DeleteSessionIfUnchanged_Call struct {
 //   - ctx context.Context
 //   - chatID int64
 //   - prevUpdatedAt time.Time
-func (_e *MockStorage_Expecter) DeleteSessionIfUnchanged(ctx interface{}, chatID interface{}, prevUpdatedAt interface{}) *MockStorage_DeleteSessionIfUnchanged_Call {
+func (_e *MockStorage_Expecter) DeleteSessionIfUnchanged(ctx any, chatID any, prevUpdatedAt any) *MockStorage_DeleteSessionIfUnchanged_Call {
 	return &MockStorage_DeleteSessionIfUnchanged_Call{Call: _e.mock.On("DeleteSessionIfUnchanged", ctx, chatID, prevUpdatedAt)}
 }
 
@@ -206,7 +215,7 @@ type MockStorage_GetClassBookingSchedules_Call struct {
 // GetClassBookingSchedules is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockStorage_Expecter) GetClassBookingSchedules(ctx interface{}, chatID interface{}) *MockStorage_GetClassBookingSchedules_Call {
+func (_e *MockStorage_Expecter) GetClassBookingSchedules(ctx any, chatID any) *MockStorage_GetClassBookingSchedules_Call {
 	return &MockStorage_GetClassBookingSchedules_Call{Call: _e.mock.On("GetClassBookingSchedules", ctx, chatID)}
 }
 
@@ -278,7 +287,7 @@ type MockStorage_GetSession_Call struct {
 // GetSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockStorage_Expecter) GetSession(ctx interface{}, chatID interface{}) *MockStorage_GetSession_Call {
+func (_e *MockStorage_Expecter) GetSession(ctx any, chatID any) *MockStorage_GetSession_Call {
 	return &MockStorage_GetSession_Call{Call: _e.mock.On("GetSession", ctx, chatID)}
 }
 
@@ -344,7 +353,7 @@ type MockStorage_GetUser_Call struct {
 // GetUser is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockStorage_Expecter) GetUser(ctx interface{}, chatID interface{}) *MockStorage_GetUser_Call {
+func (_e *MockStorage_Expecter) GetUser(ctx any, chatID any) *MockStorage_GetUser_Call {
 	return &MockStorage_GetUser_Call{Call: _e.mock.On("GetUser", ctx, chatID)}
 }
 
@@ -411,7 +420,7 @@ type MockStorage_ListUsers_Call struct {
 
 // ListUsers is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockStorage_Expecter) ListUsers(ctx interface{}) *MockStorage_ListUsers_Call {
+func (_e *MockStorage_Expecter) ListUsers(ctx any) *MockStorage_ListUsers_Call {
 	return &MockStorage_ListUsers_Call{Call: _e.mock.On("ListUsers", ctx)}
 }
 
@@ -473,7 +482,7 @@ type MockStorage_ReplaceSession_Call struct {
 //   - ctx context.Context
 //   - prevUpdatedAt time.Time
 //   - s models.StoredSession
-func (_e *MockStorage_Expecter) ReplaceSession(ctx interface{}, prevUpdatedAt interface{}, s interface{}) *MockStorage_ReplaceSession_Call {
+func (_e *MockStorage_Expecter) ReplaceSession(ctx any, prevUpdatedAt any, s any) *MockStorage_ReplaceSession_Call {
 	return &MockStorage_ReplaceSession_Call{Call: _e.mock.On("ReplaceSession", ctx, prevUpdatedAt, s)}
 }
 
@@ -535,7 +544,7 @@ type MockStorage_SaveBookingAttempt_Call struct {
 // SaveBookingAttempt is a helper method to define mock.On call
 //   - ctx context.Context
 //   - attempt models.BookingAttempt
-func (_e *MockStorage_Expecter) SaveBookingAttempt(ctx interface{}, attempt interface{}) *MockStorage_SaveBookingAttempt_Call {
+func (_e *MockStorage_Expecter) SaveBookingAttempt(ctx any, attempt any) *MockStorage_SaveBookingAttempt_Call {
 	return &MockStorage_SaveBookingAttempt_Call{Call: _e.mock.On("SaveBookingAttempt", ctx, attempt)}
 }
 
@@ -593,7 +602,7 @@ type MockStorage_SaveClassBookingSchedule_Call struct {
 //   - ctx context.Context
 //   - chatID int64
 //   - class models.ClassBookingSchedule
-func (_e *MockStorage_Expecter) SaveClassBookingSchedule(ctx interface{}, chatID interface{}, class interface{}) *MockStorage_SaveClassBookingSchedule_Call {
+func (_e *MockStorage_Expecter) SaveClassBookingSchedule(ctx any, chatID any, class any) *MockStorage_SaveClassBookingSchedule_Call {
 	return &MockStorage_SaveClassBookingSchedule_Call{Call: _e.mock.On("SaveClassBookingSchedule", ctx, chatID, class)}
 }
 
@@ -655,7 +664,7 @@ type MockStorage_SaveSession_Call struct {
 // SaveSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - s models.StoredSession
-func (_e *MockStorage_Expecter) SaveSession(ctx interface{}, s interface{}) *MockStorage_SaveSession_Call {
+func (_e *MockStorage_Expecter) SaveSession(ctx any, s any) *MockStorage_SaveSession_Call {
 	return &MockStorage_SaveSession_Call{Call: _e.mock.On("SaveSession", ctx, s)}
 }
 
@@ -712,7 +721,7 @@ type MockStorage_SaveUser_Call struct {
 // SaveUser is a helper method to define mock.On call
 //   - ctx context.Context
 //   - user models.User
-func (_e *MockStorage_Expecter) SaveUser(ctx interface{}, user interface{}) *MockStorage_SaveUser_Call {
+func (_e *MockStorage_Expecter) SaveUser(ctx any, user any) *MockStorage_SaveUser_Call {
 	return &MockStorage_SaveUser_Call{Call: _e.mock.On("SaveUser", ctx, user)}
 }
 
@@ -771,7 +780,7 @@ type MockStorage_UpdateBookingStatus_Call struct {
 //   - attemptID string
 //   - status string
 //   - errorMsg string
-func (_e *MockStorage_Expecter) UpdateBookingStatus(ctx interface{}, attemptID interface{}, status interface{}, errorMsg interface{}) *MockStorage_UpdateBookingStatus_Call {
+func (_e *MockStorage_Expecter) UpdateBookingStatus(ctx any, attemptID any, status any, errorMsg any) *MockStorage_UpdateBookingStatus_Call {
 	return &MockStorage_UpdateBookingStatus_Call{Call: _e.mock.On("UpdateBookingStatus", ctx, attemptID, status, errorMsg)}
 }
 
@@ -819,10 +828,19 @@ func NewMockBooker(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockBooker {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockBooker{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -875,7 +893,7 @@ type MockBooker_Authenticate_Call struct {
 //   - ctx context.Context
 //   - email string
 //   - password string
-func (_e *MockBooker_Expecter) Authenticate(ctx interface{}, email interface{}, password interface{}) *MockBooker_Authenticate_Call {
+func (_e *MockBooker_Expecter) Authenticate(ctx any, email any, password any) *MockBooker_Authenticate_Call {
 	return &MockBooker_Authenticate_Call{Call: _e.mock.On("Authenticate", ctx, email, password)}
 }
 
@@ -946,7 +964,7 @@ type MockBooker_CheckSession_Call struct {
 // CheckSession is a helper method to define mock.On call
 //   - ctx context.Context
 //   - sess wodbuster.Session
-func (_e *MockBooker_Expecter) CheckSession(ctx interface{}, sess interface{}) *MockBooker_CheckSession_Call {
+func (_e *MockBooker_Expecter) CheckSession(ctx any, sess any) *MockBooker_CheckSession_Call {
 	return &MockBooker_CheckSession_Call{Call: _e.mock.On("CheckSession", ctx, sess)}
 }
 
@@ -1014,7 +1032,7 @@ type MockBooker_Login_Call struct {
 //   - email string
 //   - password string
 //   - onRetry booking.LoginRetryFunc
-func (_e *MockBooker_Expecter) Login(ctx interface{}, email interface{}, password interface{}, onRetry interface{}) *MockBooker_Login_Call {
+func (_e *MockBooker_Expecter) Login(ctx any, email any, password any, onRetry any) *MockBooker_Login_Call {
 	return &MockBooker_Login_Call{Call: _e.mock.On("Login", ctx, email, password, onRetry)}
 }
 
@@ -1095,7 +1113,7 @@ type MockBooker_Run_Call struct {
 //   - password string
 //   - targets []booking.Target
 //   - o booking.RunOptions
-func (_e *MockBooker_Expecter) Run(ctx interface{}, email interface{}, password interface{}, targets interface{}, o interface{}) *MockBooker_Run_Call {
+func (_e *MockBooker_Expecter) Run(ctx any, email any, password any, targets any, o any) *MockBooker_Run_Call {
 	return &MockBooker_Run_Call{Call: _e.mock.On("Run", ctx, email, password, targets, o)}
 }
 
@@ -1148,10 +1166,19 @@ func NewMockNotifier(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockNotifier {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockNotifier{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -1183,7 +1210,7 @@ type MockNotifier_Notify_Call struct {
 // Notify is a helper method to define mock.On call
 //   - chatID int64
 //   - text string
-func (_e *MockNotifier_Expecter) Notify(chatID interface{}, text interface{}) *MockNotifier_Notify_Call {
+func (_e *MockNotifier_Expecter) Notify(chatID any, text any) *MockNotifier_Notify_Call {
 	return &MockNotifier_Notify_Call{Call: _e.mock.On("Notify", chatID, text)}
 }
 

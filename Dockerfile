@@ -1,7 +1,7 @@
 # --platform=$BUILDPLATFORM keeps the Go toolchain on the runner's own
 # architecture and cross-compiles instead. Without it a linux/arm64 build on an
 # amd64 runner compiles the whole module under QEMU, which takes minutes.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 
 WORKDIR /app
 
