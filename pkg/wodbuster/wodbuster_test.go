@@ -123,8 +123,8 @@ func TestScheduleResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve should ignore case and spaces: %v", err)
 	}
-	if class.ID != wodbuster.ClassID(wod) {
-		t.Errorf("resolved id = %d, want %d", class.ID, wod)
+	if srv.ClassOf(class.ID) != wod {
+		t.Errorf("resolved id = %s, want class %d", class.ID, wod)
 	}
 	if class.Free() != 1 || class.IsFull() {
 		t.Errorf("free = %d, full = %v", class.Free(), class.IsFull())
@@ -214,7 +214,7 @@ func TestBookConsumesAPlace(t *testing.T) {
 	c := newClient(t, srv)
 	date := wodbuster.NewDate(2026, time.August, 24)
 
-	if err := c.Book(context.Background(), wodbuster.ClassID(id), date); err != nil {
+	if err := c.Book(context.Background(), srv.Token(id), date); err != nil {
 		t.Fatalf("Book: %v", err)
 	}
 	if got := srv.BookedCount(id); got != 1 {
@@ -231,12 +231,38 @@ func TestBookConsumesAPlace(t *testing.T) {
 	}
 }
 
+// Since 2026-12-20 the id is an opaque token, and real ones carry characters
+// such as '-' and '_' (and could carry '+', '/', '='). It must reach the
+// server byte for byte, the way the site's JS sends it through
+// encodeURIComponent; an empty one must never leave the client.
+func TestBookSendsTheTokenVerbatimAndRefusesAnEmptyOne(t *testing.T) {
+	srv := wodbustertest.New(t)
+	c := newClient(t, srv)
+	date := wodbuster.NewDate(2026, time.December, 21)
+
+	const odd = "r1_kj2_kMP1+yQ/sy=E4-x"
+	_ = c.Book(context.Background(), odd, date)
+	reqs := srv.Requests()
+	if got := reqs[len(reqs)-1].Token; got != odd {
+		t.Errorf("server received id %q, want %q", got, odd)
+	}
+
+	before := len(srv.Requests())
+	err := c.Book(context.Background(), "", date)
+	if !errors.Is(err, wodbuster.ErrUnreadableClassID) {
+		t.Errorf("Book with an empty id = %v, want ErrUnreadableClassID", err)
+	}
+	if len(srv.Requests()) != before {
+		t.Error("an empty id was sent to the server")
+	}
+}
+
 func TestBookFullClassIsTyped(t *testing.T) {
 	srv := wodbustertest.New(t)
 	id := srv.AddClass(wodbustertest.Class{Name: "Wod", Start: "07:00", Capacity: 1, Booked: 1})
 
 	err := newClient(t, srv).Book(context.Background(),
-		wodbuster.ClassID(id), wodbuster.NewDate(2026, time.August, 24))
+		srv.Token(id), wodbuster.NewDate(2026, time.August, 24))
 	if !errors.Is(err, wodbuster.ErrClassFull) {
 		t.Fatalf("want ErrClassFull, got %v", err)
 	}
@@ -250,7 +276,7 @@ func TestUnknownRejectionBecomesAPIError(t *testing.T) {
 	srv.RejectBookings("Algo totalmente inesperado")
 
 	err := newClient(t, srv).Book(context.Background(),
-		wodbuster.ClassID(id), wodbuster.NewDate(2026, time.August, 24))
+		srv.Token(id), wodbuster.NewDate(2026, time.August, 24))
 
 	var apiErr *wodbuster.APIError
 	if !errors.As(err, &apiErr) {
@@ -421,7 +447,7 @@ func TestBookingsAreSerialisedPerAthlete(t *testing.T) {
 		wg.Add(1)
 		go func(id int64) {
 			defer wg.Done()
-			if err := c.Book(context.Background(), wodbuster.ClassID(id), day); err != nil {
+			if err := c.Book(context.Background(), srv.Token(id), day); err != nil {
 				t.Errorf("Book(%d): %v", id, err)
 			}
 		}(id)
@@ -475,13 +501,13 @@ func TestBookingRespectsCancellationWhileQueued(t *testing.T) {
 
 	c := newClient(t, srv)
 
-	go func() { _ = c.Book(context.Background(), wodbuster.ClassID(id), day) }()
+	go func() { _ = c.Book(context.Background(), srv.Token(id), day) }()
 	time.Sleep(50 * time.Millisecond) // let the first one take the gate
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	err := c.Book(ctx, wodbuster.ClassID(id), day)
+	err := c.Book(ctx, srv.Token(id), day)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}
@@ -497,7 +523,7 @@ func TestClassifyBusy(t *testing.T) {
 	srv.RejectBookings("Estás usando la reserva de clases en otro sitio, espera que termine y vuelve a intentarlo")
 
 	c := newClient(t, srv)
-	err := c.Book(context.Background(), wodbuster.ClassID(id), day)
+	err := c.Book(context.Background(), srv.Token(id), day)
 	if !errors.Is(err, wodbuster.ErrBusy) {
 		t.Errorf("err = %v, want ErrBusy", err)
 	}
@@ -527,7 +553,7 @@ func TestTwoAthletesBookInParallel(t *testing.T) {
 		wg.Add(1)
 		go func(c *wodbuster.Client) {
 			defer wg.Done()
-			if err := c.Book(context.Background(), wodbuster.ClassID(id), day); err != nil {
+			if err := c.Book(context.Background(), srv.Token(id), day); err != nil {
 				t.Errorf("Book: %v", err)
 			}
 		}(c)
@@ -556,10 +582,10 @@ func TestBusyWhenSomethingElseHoldsTheAthletesLock(t *testing.T) {
 	elsewhere := newClient(t, srv)
 	here := newClient(t, srv)
 
-	go func() { _ = elsewhere.Book(context.Background(), wodbuster.ClassID(id), day) }()
+	go func() { _ = elsewhere.Book(context.Background(), srv.Token(id), day) }()
 	time.Sleep(50 * time.Millisecond)
 
-	err := here.Book(context.Background(), wodbuster.ClassID(id), day)
+	err := here.Book(context.Background(), srv.Token(id), day)
 	if !errors.Is(err, wodbuster.ErrBusy) {
 		t.Fatalf("err = %v, want ErrBusy", err)
 	}

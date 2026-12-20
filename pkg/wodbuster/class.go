@@ -14,8 +14,14 @@ import (
 // a ClassID is a bug: it is only meaningful between the moment a Schedule is
 // read and the moment the booking is sent.
 //
+// It is also OPAQUE. Since 2026-12-20 WodBuster sends it as a token such as
+// "r1_kj2_kMP1yQAsyE4…" (111 characters) instead of a number, and mints a new
+// one on every LoadClass, even twice in the same session. Never parse it,
+// compare it with another read's or build one: send back exactly what the
+// latest Schedule gave you.
+//
 // The identity that survives is Target.
-type ClassID int64
+type ClassID string
 
 // ClassState is what you are allowed to do with a class right now. It is
 // per-athlete: the same class is Bookable for one and NotIncluded for another.
@@ -91,7 +97,7 @@ func (c Class) Target() Target {
 }
 
 func (c Class) String() string {
-	return fmt.Sprintf("%s %s %s (id %d, %d/%d, %s)",
+	return fmt.Sprintf("%s %s %s (id %s, %d/%d, %s)",
 		c.Date, c.Start, c.Name, c.ID, c.Booked, c.Capacity, c.State)
 }
 

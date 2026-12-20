@@ -59,8 +59,8 @@ func TestChaseWaitsForPublicationThenBooks(t *testing.T) {
 	if r.Outcome != race.OutcomeBooked {
 		t.Fatalf("outcome = %v, err = %v", r.Outcome, r.Err)
 	}
-	if r.Class.ID != wodbuster.ClassID(id) {
-		t.Errorf("resolved the wrong class: %d", r.Class.ID)
+	if srv.ClassOf(r.Class.ID) != id {
+		t.Errorf("resolved the wrong class: %s", r.Class.ID)
 	}
 	if srv.Count("LoadClass") < 5 {
 		t.Errorf("expected repeated polling, got %d calls", srv.Count("LoadClass"))
@@ -128,7 +128,7 @@ func TestChaseDryRunNeverBooks(t *testing.T) {
 	if results[0].Outcome != race.OutcomeDryRun {
 		t.Fatalf("outcome = %v", results[0].Outcome)
 	}
-	if results[0].Class.ID != wodbuster.ClassID(id) {
+	if srv.ClassOf(results[0].Class.ID) != id {
 		t.Error("a dry run should still resolve the class id")
 	}
 	if srv.Count("Calendario_Inscribir") != 0 {

@@ -80,14 +80,16 @@ func TestClassifyRealMessages(t *testing.T) {
 	}
 }
 
-// On 2026-12-20 firespain's published LoadClass body carried Valor.Id as a
-// JSON string and the strict int64 made every day unreadable. Both shapes
-// must decode, and one odd entry must not take the rest of the day with it.
-func TestWireDayAcceptsStringAndNumberIDs(t *testing.T) {
-	body := `{"Title":"x","SegundosHastaPublicacion":-5,"Data":[{"Hora":"07:00","Valores":[
-		{"TipoEstado":"Inscribible","Valor":{"Id":"39204","Nombre":"Wod","Plazas":"12","HoraComienzo":"07:00","AtletasEntrenando":[]}},
-		{"TipoEstado":"Inscribible","Valor":{"Id":39205,"Nombre":"Hybrid","Plazas":15,"HoraComienzo":"07:00","AtletasEntrenando":[]}},
-		{"TipoEstado":"Inscribible","Valor":{"Id":"not-a-number","Nombre":"Odd","Plazas":null,"HoraComienzo":"07:00"}}
+// On 2026-12-20 firespain's LoadClass started carrying Valor.Id as an opaque
+// token instead of a number, and the strict int64 made every day unreadable.
+// The token must come through verbatim, the old numeric form must still
+// decode, and a class with no id must not take the rest of the day with it.
+func TestWireDayAcceptsTokenAndNumberIDs(t *testing.T) {
+	const token = "r1_kj2_kMP1yQAsyE4KuL6Wh_tBOsFAoYtJD9nZOj3bpqLbZVDAzFp7GKihYkmNIzV7dQtRumfmPp1m4glL35IPND655ay-aYXp-5fDrJgceQs1"
+	body := `{"Title":"x","SegundosHastaPublicacion":-5,"TipoNoClases":"","Data":[{"Hora":"07:00","Valores":[
+		{"TipoEstado":"Inscribible","Valor":{"Id":"` + token + `","Nombre":"Wod","Plazas":12,"HoraComienzo":"07:00:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":39205,"Nombre":"Hybrid","Plazas":"15","HoraComienzo":"07:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":null,"Nombre":"Odd","Plazas":null,"HoraComienzo":"07:00"}}
 	]}]}`
 	var raw wireDay
 	if err := json.Unmarshal([]byte(body), &raw); err != nil {
@@ -100,9 +102,9 @@ func TestWireDayAcceptsStringAndNumberIDs(t *testing.T) {
 	for i, want := range []struct {
 		id  ClassID
 		cap int
-	}{{39204, 12}, {39205, 15}, {0, 0}} {
+	}{{token, 12}, {"39205", 15}, {"", 0}} {
 		if c := s.Classes[i]; c.ID != want.id || c.Capacity != want.cap {
-			t.Errorf("class %d: id=%d cap=%d, want id=%d cap=%d", i, c.ID, c.Capacity, want.id, want.cap)
+			t.Errorf("class %d: id=%q cap=%d, want id=%q cap=%d", i, c.ID, c.Capacity, want.id, want.cap)
 		}
 	}
 }

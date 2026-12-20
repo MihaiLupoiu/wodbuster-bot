@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,7 +21,7 @@ type wireDay struct {
 		Valores []struct {
 			TipoEstado string `json:"TipoEstado"`
 			Valor      struct {
-				Id                wireInt           `json:"Id"`
+				Id                wireID            `json:"Id"`
 				Nombre            string            `json:"Nombre"`
 				Plazas            wireInt           `json:"Plazas"`
 				HoraComienzo      string            `json:"HoraComienzo"`
@@ -62,16 +63,44 @@ func (w wireDay) toSchedule(d Date) Schedule {
 	return s
 }
 
-// wireInt is a number WodBuster sometimes sends as a JSON string.
+// wireID is Valor.Id: whatever the server sent, kept verbatim as text.
 //
-// On 2026-12-20 the published LoadClass payload for firespain carried
-// Valor.Id as a string ("cannot unmarshal string into Go struct field
-// .Data.Valores.Valor.Id of type int64"); the week before it was a number. A
-// strict int64 made the whole day unreadable, the race package swallowed that
+// Until 2026-12-13 it was a JSON number. On 2026-12-20 firespain started
+// sending an opaque token ("r1_kj2_kMP1…", new on every LoadClass) and the
+// strict int64 made the whole day unreadable: the race package swallowed that
 // as a poll failure for 90 s and every goal came back "day never published".
-// This accepts 39204, "39204", "" and null. A string that is not a number
-// decodes as 0 rather than failing the whole day: one odd entry must not hide
-// every other class. Client.action refuses id 0, so it cannot be booked blind.
+// Accepting both shapes keeps an old-style box working too. null decodes as
+// "", which Client.action refuses, so a class without an id cannot be booked
+// blind.
+type wireID string
+
+func (id *wireID) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	switch {
+	case len(b) == 0 || string(b) == "null":
+		*id = ""
+		return nil
+	case b[0] == '"':
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*id = wireID(strings.TrimSpace(s))
+		return nil
+	default:
+		var n json.Number
+		if err := json.Unmarshal(b, &n); err != nil {
+			return err
+		}
+		*id = wireID(n.String())
+		return nil
+	}
+}
+
+// wireInt is a count (Plazas) that tolerates being sent as a JSON string.
+// Nothing has been seen to do that yet; it is cheap insurance after Id did.
+// A string that is not a number decodes as 0 rather than failing the whole
+// day: one odd entry must not hide every other class.
 type wireInt int64
 
 func (n *wireInt) UnmarshalJSON(b []byte) error {

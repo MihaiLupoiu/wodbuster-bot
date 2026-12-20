@@ -43,7 +43,8 @@ type Class struct {
 // Request is one call the client made, recorded for assertions.
 type Request struct {
 	Handler string // "LoadClass", "Calendario_Inscribir", ...
-	ClassID int64
+	ClassID int64  // decoded from Token; 0 when the token was not one of ours
+	Token   string // the id exactly as the client sent it
 	Ticks   int64
 	Idu     string
 	At      time.Time
@@ -63,6 +64,7 @@ type Server struct {
 	publishAt time.Time
 	requests  []Request
 	nextID    int64
+	tokenSeq  int64 // bumped on every token minted, so no two reads match
 
 	// RejectBooking, when set, makes every booking fail with this message
 	// instead of consuming a place. Use it to exercise the losing path.
@@ -340,13 +342,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Date", time.Now().Add(skew).UTC().Format(http.TimeFormat))
 
 	q := r.URL.Query()
-	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
+	id := classOf(q.Get("id"))
 	ticks, _ := strconv.ParseInt(q.Get("ticks"), 10, 64)
 	handler := strings.TrimSuffix(pathBase(r.URL.Path), ".ashx")
 
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{
-		Handler: handler, ClassID: id, Ticks: ticks, Idu: q.Get("idu"), At: time.Now(),
+		Handler: handler, ClassID: id, Token: q.Get("id"), Ticks: ticks, Idu: q.Get("idu"), At: time.Now(),
 		UserAgent: r.Header.Get("User-Agent"), Cookies: r.Cookies(),
 	})
 	s.inFlight[handler]++
@@ -396,6 +398,41 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, "<html><body>ok</body></html>")
 	}
+}
+
+// Token mints an id for class id the way the real server does since
+// 2026-12-20: an opaque string, different every time it is asked. Tests that
+// call Book directly use it in place of a Schedule read.
+func (s *Server) Token(id int64) wodbuster.ClassID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return wodbuster.ClassID(s.mint(id))
+}
+
+// ClassOf is the class a token minted by this server stands for, 0 if none.
+func (s *Server) ClassOf(id wodbuster.ClassID) int64 { return classOf(string(id)) }
+
+// mint must be called with s.mu held. The real tokens look like
+// "r1_kj2_kMP1yQAsy…"; these keep the prefix and are readable in a failure.
+func (s *Server) mint(id int64) string {
+	s.tokenSeq++
+	return fmt.Sprintf("r1_%d_%d", id, s.tokenSeq)
+}
+
+func classOf(token string) int64 {
+	rest, ok := strings.CutPrefix(token, "r1_")
+	if !ok {
+		return 0
+	}
+	num, _, ok := strings.Cut(rest, "_")
+	if !ok {
+		return 0
+	}
+	id, err := strconv.ParseInt(num, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
 }
 
 // busyMsg is what WodBuster answers when an athlete already has a booking
@@ -490,7 +527,7 @@ func (s *Server) serveDay(w http.ResponseWriter, ticks int64) {
 		byHour[hour] = append(byHour[hour], map[string]any{
 			"TipoEstado": c.State,
 			"Valor": map[string]any{
-				"Id": c.ID, "Nombre": c.Name, "Plazas": c.Capacity,
+				"Id": s.mint(c.ID), "Nombre": c.Name, "Plazas": c.Capacity,
 				"HoraComienzo": hour, "AtletasEntrenando": athletes,
 			},
 		})
