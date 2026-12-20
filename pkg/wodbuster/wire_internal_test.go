@@ -79,3 +79,52 @@ func TestClassifyRealMessages(t *testing.T) {
 		}
 	}
 }
+
+// On 2026-12-20 firespain's LoadClass started carrying Valor.Id as an opaque
+// token instead of a number, and the strict int64 made every day unreadable.
+// The token must come through verbatim, the old numeric form must still
+// decode, and a class with no id must not take the rest of the day with it.
+func TestWireDayAcceptsTokenAndNumberIDs(t *testing.T) {
+	const token = "r1_kj2_kMP1yQAsyE4KuL6Wh_tBOsFAoYtJD9nZOj3bpqLbZVDAzFp7GKihYkmNIzV7dQtRumfmPp1m4glL35IPND655ay-aYXp-5fDrJgceQs1"
+	body := `{"Title":"x","SegundosHastaPublicacion":-5,"TipoNoClases":"","Data":[{"Hora":"07:00","Valores":[
+		{"TipoEstado":"Inscribible","Valor":{"Id":"` + token + `","Nombre":"Wod","Plazas":12,"HoraComienzo":"07:00:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":39205,"Nombre":"Hybrid","Plazas":"15","HoraComienzo":"07:00","AtletasEntrenando":[]}},
+		{"TipoEstado":"Inscribible","Valor":{"Id":null,"Nombre":"Odd","Plazas":null,"HoraComienzo":"07:00"}}
+	]}]}`
+	var raw wireDay
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	s := raw.toSchedule(NewDate(2026, 12, 21))
+	if !s.Published || len(s.Classes) != 3 {
+		t.Fatalf("published=%v classes=%d, want true and 3", s.Published, len(s.Classes))
+	}
+	for i, want := range []struct {
+		id  ClassID
+		cap int
+	}{{token, 12}, {"39205", 15}, {"", 0}} {
+		if c := s.Classes[i]; c.ID != want.id || c.Capacity != want.cap {
+			t.Errorf("class %d: id=%q cap=%d, want id=%q cap=%d", i, c.ID, c.Capacity, want.id, want.cap)
+		}
+	}
+}
+
+// On the waiting list WodBuster sends an empty TipoEstado and says so in
+// EstadoListaEspera (firespain, Mon 21/12 07:00 Wod, 2026-12-20).
+func TestWireDayReadsTheWaitingList(t *testing.T) {
+	body := `{"SegundosHastaPublicacion":-5,"Data":[{"Hora":"07:00","Valores":[
+		{"TipoEstado":"","Valor":{"Id":"r1_a","Nombre":"Wod","Plazas":12,"HoraComienzo":"07:00:00","EstadoListaEspera":{"EnLista":true}}},
+		{"TipoEstado":"Borrable","Valor":{"Id":"r1_b","Nombre":"Hybrid","Plazas":15,"HoraComienzo":"07:00:00","EstadoListaEspera":{"EnLista":true}}},
+		{"TipoEstado":"Avisable","Valor":{"Id":"r1_c","Nombre":"Open","Plazas":8,"HoraComienzo":"07:00:00","EstadoListaEspera":{"EnLista":false}}}
+	]}]}`
+	var raw wireDay
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	s := raw.toSchedule(NewDate(2026, 12, 21))
+	for i, want := range []ClassState{StateWaitlisted, StateBooked, StateWaitlistable} {
+		if got := s.Classes[i].State; got != want {
+			t.Errorf("class %d: state %v, want %v", i, got, want)
+		}
+	}
+}

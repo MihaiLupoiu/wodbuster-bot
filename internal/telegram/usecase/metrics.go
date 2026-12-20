@@ -370,6 +370,10 @@ func failureReason(err error) string {
 
 func failureReasonByText(err error) string {
 	switch msg := err.Error(); {
+	case contains(msg, "no classes that day"):
+		return "no_classes"
+	case contains(msg, "unreadable response"), contains(msg, "class id unreadable"):
+		return "unreadable_response"
 	case contains(msg, "never published"):
 		return "not_published"
 	case contains(msg, "login failed"), contains(msg, "browserauth"):

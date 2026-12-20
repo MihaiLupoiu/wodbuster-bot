@@ -205,8 +205,8 @@ func run(ctx context.Context, cfg *Config, log *slog.Logger, dryRun, skipWait bo
 	failures := 0
 	for _, r := range results {
 		attrs := []any{"class", r.Goal.Target.String(), "outcome", r.Outcome.String()}
-		if r.Class.ID != 0 {
-			attrs = append(attrs, "id", int64(r.Class.ID), "free", r.Class.Free())
+		if r.Class.ID != "" {
+			attrs = append(attrs, "id", string(r.Class.ID), "free", r.Class.Free())
 		}
 		switch {
 		case r.Outcome == race.OutcomeFailed:

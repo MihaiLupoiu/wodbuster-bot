@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/MihaiLupoiu/wodbuster-bot/internal/models"
 	"github.com/MihaiLupoiu/wodbuster-bot/internal/utils"
 	"github.com/MihaiLupoiu/wodbuster-bot/pkg/wodbuster"
+	"github.com/MihaiLupoiu/wodbuster-bot/pkg/wodbuster/race"
 )
 
 // BookingContext is one athlete's run, while it is happening.
@@ -686,6 +688,9 @@ func formatOutcome(o booking.Outcome) string {
 	case "dry-run":
 		return "🧪 " + o.Class + " (rehearsal: found and bookable)"
 	default:
+		if errors.Is(o.Err, race.ErrNoClasses) {
+			return "🚫 " + o.Class + ": no classes that day (box closed)"
+		}
 		if o.Err != nil {
 			return "❌ " + o.Class + ": " + o.Err.Error()
 		}
