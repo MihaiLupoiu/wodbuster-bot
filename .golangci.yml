@@ -1,0 +1,18 @@
+# golangci-lint v2. Kept to what v1 ran with no config file: the "standard"
+# linters (errcheck, govet, ineffassign, staticcheck, unused) and v1's default
+# exclusions, so the move to v2 changes the tool, not the rules.
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    staticcheck:
+      # v2 folds gosimple (S1*) and stylecheck (ST*) into staticcheck, and adds
+      # the quickfix (QF*) suggestions. v1 ran SA* and S1* only by default.
+      checks:
+        - "SA*"
+        - "S1*"
+  exclusions:
+    presets:
+      # v1's default exclusion of unchecked Close, Fprint, os.Remove and the like.
+      - std-error-handling

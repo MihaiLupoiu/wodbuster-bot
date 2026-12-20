@@ -144,6 +144,16 @@ const jsPickDevice = `(function(id, value, texts){
 // designer renames it. Falling back to shape — the form that contains a
 // password input — survives that. The return value says which route was taken
 // for each field so the caller can warn when the ids have drifted.
+// jsSubmit clicks the button jsMarkFields marked, from inside the page. The
+// click is deferred so that the navigation it starts does not tear down the
+// context this script is answering from.
+const jsSubmit = `(function(){
+	const b = document.querySelector('[data-wb="submit"]');
+	if (!b) return false;
+	setTimeout(() => b.click(), 0);
+	return true;
+})()`
+
 const jsMarkFields = `(function(){
   var out = {};
   function mark(el, name, via) {
@@ -385,22 +395,20 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 
 	a.log.Info("authenticating", "box", box, "email", cr.Email)
 
-	if err := chromedp.Run(runCtx,
+	if err := chromedp.Do(runCtx,
 		chromedp.Navigate(loginURL),
-		chromedp.WaitReady("form", chromedp.ByQuery),
+		chromedp.WaitReady(chromedp.CSS("form")),
 	); err != nil {
 		return zero, fmt.Errorf("browserauth: could not open the login page: %w", err)
 	}
 
 	// A cookie banner, if present, gets the most private answer available. If
 	// there is none, nothing happens and we carry on.
-	var dismissed string
-	_ = chromedp.Run(runCtx, chromedp.Evaluate(
-		fmt.Sprintf(jsClickByText, `["rechazar","solo las necesarias","solo necesarias","denegar"]`),
-		&dismissed))
+	_, _ = chromedp.Run(runCtx, chromedp.Evaluate[string](
+		fmt.Sprintf(jsClickByText, `["rechazar","solo las necesarias","solo necesarias","denegar"]`)))
 
-	var via map[string]string
-	if err := chromedp.Run(runCtx, chromedp.Evaluate(jsMarkFields, &via)); err != nil {
+	via, err := chromedp.Run(runCtx, chromedp.Evaluate[map[string]string](jsMarkFields))
+	if err != nil {
 		return zero, fmt.Errorf("browserauth: could not inspect the login form: %w", err)
 	}
 	var missing []string
@@ -422,12 +430,23 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 		}
 	}
 
-	if err := chromedp.Run(runCtx,
-		chromedp.SendKeys(selEmail, cr.Email, chromedp.ByQuery),
-		chromedp.SendKeys(selPassword, cr.Password, chromedp.ByQuery),
-		chromedp.Click(selSubmit, chromedp.ByQuery),
+	if err := chromedp.Do(runCtx,
+		chromedp.SendKeys(chromedp.CSS(selEmail), cr.Email),
+		chromedp.SendKeys(chromedp.CSS(selPassword), cr.Password),
 	); err != nil {
 		a.dump(runCtx, "login-submit")
+		return zero, fmt.Errorf("browserauth: could not submit the login form: %w", err)
+	}
+	// Submitted through the DOM, not with a mouse click. A mouse click lands
+	// on the coordinates the button had when it was measured, and the new
+	// login card is still settling then: on 2026-12-20 one click hit nothing
+	// (stuck on the login page with the form filled in) and another hit the
+	// "¿Olvidaste la contraseña?" link below the button.
+	if submitted, err := chromedp.Run(runCtx, chromedp.Evaluate[bool](jsSubmit)); err != nil || !submitted {
+		a.dump(runCtx, "login-submit")
+		if err == nil {
+			err = errors.New("the submit button is gone")
+		}
 		return zero, fmt.Errorf("browserauth: could not submit the login form: %w", err)
 	}
 
@@ -457,10 +476,11 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 			return zero, stuck
 		}
 
-		if err := chromedp.Run(runCtx,
-			chromedp.Location(&href),
-			chromedp.Evaluate(jsPageState, &page),
-		); err != nil {
+		var err error
+		if href, err = chromedp.Run(runCtx, chromedp.Location()); err == nil {
+			page, err = chromedp.Run(runCtx, chromedp.Evaluate[pageState](jsPageState))
+		}
+		if err != nil {
 			return zero, fmt.Errorf("browserauth: lost the page during login: %w", err)
 		}
 		body := page.Body
@@ -492,9 +512,8 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 			}
 		}
 		if page.Device {
-			var via string
-			_ = chromedp.Run(runCtx, chromedp.Evaluate(
-				fmt.Sprintf(jsPickDevice, deviceID, deviceValue, deviceText), &via))
+			via, _ := chromedp.Run(runCtx, chromedp.Evaluate[string](
+				fmt.Sprintf(jsPickDevice, deviceID, deviceValue, deviceText)))
 			switch via {
 			case "":
 				// None of the three routes found the control. Record what the
@@ -505,9 +524,8 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 				if !dumpedPrompt {
 					dumpedPrompt = true
 					a.dump(runCtx, "device-prompt")
-					var controls []map[string]string
-					if err := chromedp.Run(runCtx,
-						chromedp.Evaluate(jsDescribeClickables, &controls)); err == nil {
+					if controls, err := chromedp.Run(runCtx,
+						chromedp.Evaluate[[]map[string]string](jsDescribeClickables)); err == nil {
 						a.log.Warn("clickables on the device prompt", "controls", controls)
 					}
 				}
@@ -529,12 +547,14 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 		}
 	}
 
-	var html string
-	if err := chromedp.Run(runCtx,
+	if err := chromedp.Do(runCtx,
 		chromedp.Navigate("https://"+box+".wodbuster.com/athlete/reservas.aspx"),
-		chromedp.WaitReady("body", chromedp.ByQuery),
-		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
+		chromedp.WaitReady(chromedp.CSS("body")),
 	); err != nil {
+		return zero, fmt.Errorf("browserauth: could not load the booking page: %w", err)
+	}
+	html, err := chromedp.Run(runCtx, chromedp.OuterHTML(chromedp.CSS("html")))
+	if err != nil {
 		return zero, fmt.Errorf("browserauth: could not load the booking page: %w", err)
 	}
 	m := reAthleteID.FindStringSubmatch(html)
@@ -546,14 +566,11 @@ func (a *Authenticator) Authenticate(ctx context.Context, box string, cr Credent
 	// Storage.getCookies, not Network.getCookies: the latter returns only what
 	// the current page can see, which on the box subdomain leaves behind the
 	// host-only cookies the login set on wodbuster.com itself.
-	var jar []*network.Cookie
-	if err := chromedp.Run(runCtx, chromedp.ActionFunc(func(ctx context.Context) error {
-		var err error
-		jar, err = storage.GetCookies().Do(ctx)
-		return err
-	})); err != nil {
+	res, err := chromedp.Call(runCtx, storage.GetCookies, storage.GetCookiesParams{})
+	if err != nil {
 		return zero, fmt.Errorf("browserauth: could not read the session cookies: %w", err)
 	}
+	jar := res.Cookies
 
 	kept := toHTTPCookies(jar, box)
 	if a.log.Enabled(runCtx, slog.LevelDebug) {
@@ -646,16 +663,12 @@ func stuckReason(href string, p pageState) string {
 // cookieNames lists the names, never the values, of every cookie in the
 // browser. Best effort: it is only for the log line of a failed login.
 func cookieNames(ctx context.Context) []string {
-	var jar []*network.Cookie
-	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		var err error
-		jar, err = storage.GetCookies().Do(ctx)
-		return err
-	})); err != nil {
+	res, err := chromedp.Call(ctx, storage.GetCookies, storage.GetCookiesParams{})
+	if err != nil {
 		return nil
 	}
-	names := make([]string, 0, len(jar))
-	for _, c := range jar {
+	names := make([]string, 0, len(res.Cookies))
+	for _, c := range res.Cookies {
 		names = append(names, c.Name)
 	}
 	return names
@@ -692,12 +705,12 @@ func (a *Authenticator) dump(ctx context.Context, name string) {
 	stamp := time.Now().Format("20060102-150405.000")
 	base := fmt.Sprintf("%s/%s-%s", strings.TrimRight(a.diagnosticsDir, "/"), name, stamp)
 
-	var html string
+	html, err := chromedp.Run(ctx, chromedp.OuterHTML(chromedp.CSS("html")))
 	var png []byte
-	if err := chromedp.Run(ctx,
-		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
-		chromedp.CaptureScreenshot(&png),
-	); err != nil {
+	if err == nil {
+		png, err = chromedp.Run(ctx, chromedp.CaptureScreenshot())
+	}
+	if err != nil {
 		a.log.Warn("could not capture diagnostics", "err", err)
 		return
 	}

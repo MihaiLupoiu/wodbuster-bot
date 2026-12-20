@@ -18,10 +18,19 @@ func NewMockBookingManager(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockBookingManager {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockBookingManager{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -64,7 +73,7 @@ type MockBookingManager_IsAuthenticated_Call struct {
 // IsAuthenticated is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockBookingManager_Expecter) IsAuthenticated(ctx interface{}, chatID interface{}) *MockBookingManager_IsAuthenticated_Call {
+func (_e *MockBookingManager_Expecter) IsAuthenticated(ctx any, chatID any) *MockBookingManager_IsAuthenticated_Call {
 	return &MockBookingManager_IsAuthenticated_Call{Call: _e.mock.On("IsAuthenticated", ctx, chatID)}
 }
 
@@ -122,7 +131,7 @@ type MockBookingManager_ScheduleBookClass_Call struct {
 //   - ctx context.Context
 //   - chatID int64
 //   - class models.ClassBookingSchedule
-func (_e *MockBookingManager_Expecter) ScheduleBookClass(ctx interface{}, chatID interface{}, class interface{}) *MockBookingManager_ScheduleBookClass_Call {
+func (_e *MockBookingManager_Expecter) ScheduleBookClass(ctx any, chatID any, class any) *MockBookingManager_ScheduleBookClass_Call {
 	return &MockBookingManager_ScheduleBookClass_Call{Call: _e.mock.On("ScheduleBookClass", ctx, chatID, class)}
 }
 
@@ -165,10 +174,19 @@ func NewMockBookingBotAPI(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockBookingBotAPI {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockBookingBotAPI{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -219,7 +237,7 @@ type MockBookingBotAPI_Send_Call struct {
 
 // Send is a helper method to define mock.On call
 //   - c tgbotapi.Chattable
-func (_e *MockBookingBotAPI_Expecter) Send(c interface{}) *MockBookingBotAPI_Send_Call {
+func (_e *MockBookingBotAPI_Expecter) Send(c any) *MockBookingBotAPI_Send_Call {
 	return &MockBookingBotAPI_Send_Call{Call: _e.mock.On("Send", c)}
 }
 
@@ -252,10 +270,19 @@ func NewMockLogInManager(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockLogInManager {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockLogInManager{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -298,7 +325,7 @@ type MockLogInManager_IsAuthenticated_Call struct {
 // IsAuthenticated is a helper method to define mock.On call
 //   - ctx context.Context
 //   - chatID int64
-func (_e *MockLogInManager_Expecter) IsAuthenticated(ctx interface{}, chatID interface{}) *MockLogInManager_IsAuthenticated_Call {
+func (_e *MockLogInManager_Expecter) IsAuthenticated(ctx any, chatID any) *MockLogInManager_IsAuthenticated_Call {
 	return &MockLogInManager_IsAuthenticated_Call{Call: _e.mock.On("IsAuthenticated", ctx, chatID)}
 }
 
@@ -357,7 +384,7 @@ type MockLogInManager_LogInAndSave_Call struct {
 //   - chatID int64
 //   - email string
 //   - password string
-func (_e *MockLogInManager_Expecter) LogInAndSave(ctx interface{}, chatID interface{}, email interface{}, password interface{}) *MockLogInManager_LogInAndSave_Call {
+func (_e *MockLogInManager_Expecter) LogInAndSave(ctx any, chatID any, email any, password any) *MockLogInManager_LogInAndSave_Call {
 	return &MockLogInManager_LogInAndSave_Call{Call: _e.mock.On("LogInAndSave", ctx, chatID, email, password)}
 }
 
@@ -405,10 +432,19 @@ func NewMockLogInBotAPI(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *MockLogInBotAPI {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &MockLogInBotAPI{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -459,7 +495,7 @@ type MockLogInBotAPI_Send_Call struct {
 
 // Send is a helper method to define mock.On call
 //   - c tgbotapi.Chattable
-func (_e *MockLogInBotAPI_Expecter) Send(c interface{}) *MockLogInBotAPI_Send_Call {
+func (_e *MockLogInBotAPI_Expecter) Send(c any) *MockLogInBotAPI_Send_Call {
 	return &MockLogInBotAPI_Send_Call{Call: _e.mock.On("Send", c)}
 }
 

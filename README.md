@@ -100,7 +100,7 @@ a binary and a terminal.
 ### Option 2: Local Development
 
 1. **Prerequisites**
-   - Go 1.21+
+   - Go 1.27.5+
    - MongoDB (optional, uses memory storage by default)
    - Chrome/Chromium browser
 
