@@ -35,6 +35,10 @@ const (
 	StateWaitlistable            // full; only the waiting list is open
 	StateBooked                  // you are already in
 	StateNotIncluded             // your plan does not cover this class
+	// StateWaitlisted means you are already on the waiting list. WodBuster
+	// says so with an empty TipoEstado and EstadoListaEspera.EnLista, not
+	// with a state of its own.
+	StateWaitlisted
 )
 
 func (s ClassState) String() string {
@@ -47,6 +51,8 @@ func (s ClassState) String() string {
 		return "booked"
 	case StateNotIncluded:
 		return "not-included"
+	case StateWaitlisted:
+		return "waitlisted"
 	default:
 		return "unknown"
 	}

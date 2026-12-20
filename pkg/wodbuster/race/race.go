@@ -190,9 +190,10 @@ var (
 	ErrNoCountdown = errors.New("race: server gave no countdown")
 	// ErrNeverPublished means the deadline passed with the day still unpublished.
 	ErrNeverPublished = errors.New("race: day never published")
-	// ErrNoClasses means the opening passed, the day read cleanly, it is still
-	// empty and the server gives no countdown: the box has no classes that day
-	// (a holiday such as 25 December). Not a bot failure.
+	// ErrNoClasses means the deadline passed with the day still empty while
+	// another day of the same week is published: the box publishes a week at
+	// once, so it has no classes that day (a holiday such as 25 December).
+	// Not a bot failure.
 	ErrNoClasses = errors.New("race: no classes that day")
 )
 
@@ -304,6 +305,13 @@ func chaseOne(ctx context.Context, c *wodbuster.Client, g Goal, o Options, deadl
 		case wodbuster.StateNotIncluded:
 			res.Outcome, res.Err = OutcomeFailed, wodbuster.ErrNotIncluded
 			return res
+		case wodbuster.StateWaitlisted:
+			// Already on the list and still full: booking would only be
+			// refused. With a place free, go and take it like anyone else.
+			if class.Free() <= 0 {
+				res.Outcome = OutcomeWaitlisted
+				return res
+			}
 		}
 
 		if o.DryRun {
@@ -319,12 +327,33 @@ func chaseOne(ctx context.Context, c *wodbuster.Client, g Goal, o Options, deadl
 	case lastErr != nil:
 		// The day may well be out; we just could not read it.
 		res.Err = fmt.Errorf("%w (last poll failed: %w)", ErrNeverPublished, lastErr)
-	case lastDay != nil && lastDay.OpensIn <= 0:
-		// Read fine, empty, and the server no longer counts down to a
-		// publication: the box has no classes that day (a holiday).
+	case lastDay != nil && lastDay.NoClassesReason != "" && weekPublished(ctx, c, g.Date):
+		// Read fine and empty, but the rest of its week is out: a holiday.
+		// From the day alone this cannot be told apart: on 2026-12-20 a
+		// holiday (25/12) and a day of the next, unpublished week (28/12) came
+		// back identical, "NoCalendar" with no countdown.
 		res.Err = fmt.Errorf("%s: %w", g.Date, ErrNoClasses)
 	}
 	return res
+}
+
+// weekPublished reports whether any other day of d's Monday-to-Sunday week
+// is published. It is only asked once, after the deadline, so its few reads
+// cost nothing that matters.
+func weekPublished(ctx context.Context, c *wodbuster.Client, d wodbuster.Date) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	monday := d.Midnight(time.UTC).AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+	for i := 0; i < 7; i++ {
+		other := wodbuster.DateOf(monday.AddDate(0, 0, i))
+		if other == d {
+			continue
+		}
+		if day, err := c.Schedule(ctx, other); err == nil && day.Published {
+			return true
+		}
+	}
+	return false
 }
 
 func book(ctx context.Context, c *wodbuster.Client, g Goal, class wodbuster.Class,
@@ -463,6 +492,12 @@ func status(ctx context.Context, c *wodbuster.Client, g Goal, class *wodbuster.C
 		o.Log.Info("the class reads as booked; taking it",
 			"goal", g.Target.String(), "id", cur.ID)
 		res.Outcome, res.At = OutcomeAlreadyBooked, time.Now()
+		return res, true
+	}
+	// On the list already (a Join whose answer was lost, or a human): done.
+	if cur.State == wodbuster.StateWaitlisted && cur.Free() <= 0 {
+		o.Log.Info("already on the waiting list", "goal", g.Target.String(), "id", cur.ID)
+		res.Outcome, res.At = OutcomeWaitlisted, time.Now()
 		return res, true
 	}
 	// No places left: retrying Book is now pointless, the waiting list is not.

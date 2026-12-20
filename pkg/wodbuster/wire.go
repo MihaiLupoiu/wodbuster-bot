@@ -26,6 +26,9 @@ type wireDay struct {
 				Plazas            wireInt           `json:"Plazas"`
 				HoraComienzo      string            `json:"HoraComienzo"`
 				AtletasEntrenando []json.RawMessage `json:"AtletasEntrenando"`
+				EstadoListaEspera struct {
+					EnLista bool `json:"EnLista"`
+				} `json:"EstadoListaEspera"`
 			} `json:"Valor"`
 		} `json:"Valores"`
 	} `json:"Data"`
@@ -48,6 +51,12 @@ func (w wireDay) toSchedule(d Date) Schedule {
 				// keep the class with a zero time rather than dropping it.
 				start, _ = ParseTimeOfDay(block.Hora)
 			}
+			state := parseState(v.TipoEstado)
+			// Seen on firespain 2026-12-20: on the list, TipoEstado is "".
+			// Booked wins: a place you hold matters more than a list you are on.
+			if v.Valor.EstadoListaEspera.EnLista && state != StateBooked {
+				state = StateWaitlisted
+			}
 			s.Classes = append(s.Classes, Class{
 				ID:       ClassID(v.Valor.Id),
 				Name:     v.Valor.Nombre,
@@ -55,7 +64,7 @@ func (w wireDay) toSchedule(d Date) Schedule {
 				Start:    start,
 				Capacity: int(v.Valor.Plazas),
 				Booked:   len(v.Valor.AtletasEntrenando),
-				State:    parseState(v.TipoEstado),
+				State:    state,
 				raw:      v.TipoEstado,
 			})
 		}

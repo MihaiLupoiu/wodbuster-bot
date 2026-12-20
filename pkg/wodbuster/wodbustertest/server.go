@@ -38,6 +38,11 @@ type Class struct {
 	Capacity int
 	Booked   int
 	State    string // WodBuster's own TipoEstado; defaults to "Inscribible"
+
+	// OnWaitlist puts the athlete on the waiting list, which the real server
+	// shows as EstadoListaEspera.EnLista with an empty TipoEstado. Joining
+	// the list through Calendario_Avisar sets it too.
+	OnWaitlist bool
 }
 
 // Request is one call the client made, recorded for assertions.
@@ -191,7 +196,7 @@ func (s *Server) AddClass(c Class) int64 {
 	if c.Capacity == 0 {
 		c.Capacity = 12
 	}
-	if c.State == "" {
+	if c.State == "" && !c.OnWaitlist {
 		c.State = "Inscribible"
 	}
 	if c.Name == "" {
@@ -490,7 +495,7 @@ func (s *Server) dispatchAction(w http.ResponseWriter, handler string, id int64)
 	case "Calendario_Inscribir":
 		s.serveBook(w, id)
 	case "Calendario_Avisar":
-		writeResult(w, true, "")
+		s.serveWaitlist(w, id)
 	case "Calendario_Borrar":
 		s.serveCancel(w, id)
 	}
@@ -529,10 +534,17 @@ func (s *Server) serveDay(w http.ResponseWriter, ticks int64) {
 			"Valor": map[string]any{
 				"Id": s.mint(c.ID), "Nombre": c.Name, "Plazas": c.Capacity,
 				"HoraComienzo": hour, "AtletasEntrenando": athletes,
+				"EstadoListaEspera": map[string]any{"EnLista": c.OnWaitlist},
 			},
 		})
 	}
 
+	if len(order) == 0 {
+		// A day without classes in a published week, as firespain sent
+		// 25/12 on 2026-12-20: no countdown field at all.
+		writeJSON(w, map[string]any{"Title": "sin clases", "TipoNoClases": "NoCalendar", "Data": []any{}})
+		return
+	}
 	data := make([]any, 0, len(order))
 	for _, h := range order {
 		data = append(data, map[string]any{"Hora": h, "Valores": byHour[h]})
@@ -568,6 +580,19 @@ func (s *Server) serveBook(w http.ResponseWriter, id int64) {
 		c.State = "Borrable"
 		writeResult(w, true, "")
 		return
+	}
+	writeResult(w, false, "Clase inexistente")
+}
+
+func (s *Server) serveWaitlist(w http.ResponseWriter, id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.classes {
+		if c := &s.classes[i]; c.ID == id {
+			c.OnWaitlist, c.State = true, ""
+			writeResult(w, true, "")
+			return
+		}
 	}
 	writeResult(w, false, "Clase inexistente")
 }

@@ -504,3 +504,69 @@ func TestChaseDoesNotWaitForAGoalThatCannotResolve(t *testing.T) {
 		t.Errorf("tuesday waited out the resolve cap: %v", took)
 	}
 }
+
+// Already on the list for a full class (firespain, Mon 21/12 07:00 Wod): that
+// is the outcome. Booking would be refused and joining again is pointless.
+func TestChaseAlreadyOnWaitlistLeavesItAlone(t *testing.T) {
+	srv := wodbustertest.New(t)
+	srv.AddClass(wodbustertest.Class{Name: "Wod", Start: "07:00", Date: monday,
+		Capacity: 12, Booked: 12, OnWaitlist: true})
+
+	results := race.Chase(context.Background(), client(t, srv), []race.Goal{goal(true)}, fastOptions())
+
+	if results[0].Outcome != race.OutcomeWaitlisted {
+		t.Fatalf("outcome = %v, err = %v", results[0].Outcome, results[0].Err)
+	}
+	if n := srv.Count("Calendario_Inscribir") + srv.Count("Calendario_Avisar"); n != 0 {
+		t.Errorf("made %d booking calls for a class it was already waiting on", n)
+	}
+}
+
+// On the list, but a place has come free: take it.
+func TestChaseOnWaitlistWithAFreePlaceBooks(t *testing.T) {
+	srv := wodbustertest.New(t)
+	id := srv.AddClass(wodbustertest.Class{Name: "Wod", Start: "07:00", Date: monday,
+		Capacity: 12, Booked: 11, OnWaitlist: true})
+
+	results := race.Chase(context.Background(), client(t, srv), []race.Goal{goal(true)}, fastOptions())
+
+	if results[0].Outcome != race.OutcomeBooked {
+		t.Fatalf("outcome = %v, err = %v", results[0].Outcome, results[0].Err)
+	}
+	if got := srv.BookedCount(id); got != 12 {
+		t.Errorf("booked = %d, want 12", got)
+	}
+}
+
+// The box publishes a week at once. Monday empty while Tuesday is out means
+// the box is closed on Monday, not that the bot failed.
+func TestChaseEmptyDayInAPublishedWeekIsNoClasses(t *testing.T) {
+	srv := wodbustertest.New(t)
+	srv.AddClass(wodbustertest.Class{Name: "Wod", Start: "07:00", Date: wodbuster.NewDate(2026, time.September, 1)})
+
+	o := fastOptions()
+	o.GiveUpAfter = 200 * time.Millisecond
+	r := race.Chase(context.Background(), client(t, srv), []race.Goal{goal(true)}, o)[0]
+
+	if !errors.Is(r.Err, race.ErrNoClasses) {
+		t.Fatalf("err = %v, want ErrNoClasses", r.Err)
+	}
+	if errors.Is(r.Err, race.ErrNeverPublished) {
+		t.Error("a closed day must not also count as never published")
+	}
+}
+
+// The same empty Monday with nothing else in its week out: the box is late,
+// which is a real failure and must not be excused as a holiday.
+func TestChaseEmptyWeekIsNeverPublished(t *testing.T) {
+	srv := wodbustertest.New(t)
+	srv.AddClass(wodbustertest.Class{Name: "Wod", Start: "07:00", Date: wodbuster.NewDate(2026, time.September, 7)})
+
+	o := fastOptions()
+	o.GiveUpAfter = 200 * time.Millisecond
+	r := race.Chase(context.Background(), client(t, srv), []race.Goal{goal(true)}, o)[0]
+
+	if !errors.Is(r.Err, race.ErrNeverPublished) || errors.Is(r.Err, race.ErrNoClasses) {
+		t.Fatalf("err = %v, want ErrNeverPublished only", r.Err)
+	}
+}
